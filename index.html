@@ -304,6 +304,12 @@ footer {
 .templates button { font:inherit; font-size:0.75rem; cursor:pointer; background:none; border:2px solid var(--border); border-radius:12px; padding:8px; color:var(--ink); }
 .templates button.on { border-color:var(--accent); background:var(--accent-light); font-weight:700; }
 .templates svg { display:block; width:100%; height:auto; margin-bottom:6px; background:#fff; border:1px solid var(--border); }
+.step.locked { display:none; }
+.step.closed > :not(.card-title) { display:none !important; }
+.step.closed { padding-bottom:14px; }
+.step.closed > .card-title { margin:0; border:0; padding:0; }
+.step > .card-title { cursor:pointer; }
+.step.done > .card-title::after { content:" ✓"; color:var(--success); }
 .staff-btn { background:none; border:1px solid var(--ink-3); color:var(--accent-2); border-radius:40px; padding:8px 18px; font:inherit; font-size:0.8rem; cursor:pointer; }
 .order { border-bottom:1px solid var(--border); padding:14px 0; }
 .order .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center; }
@@ -585,6 +591,7 @@ footer {
       const res = await post("/parse", { text: phone ? masked.split(phone).join(" ") : masked });
       const data = await res.json();
       fillForm(data.cv, phone, email);
+      showAllSteps();
       document.getElementById("outputPanel").style.display = "none";
       currentSchema = null;
       say(`✅ Your old CV is loaded. Check every section below against it, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
@@ -594,6 +601,49 @@ footer {
     }
     input.value = "";
     loading(false);
+  }
+
+  // Form sections drop one after the other.
+  const steps = () => [$("candidateDetails"), ...document.querySelectorAll("#scratchOnly > .card")];
+  function openStep(i) {
+    steps().forEach((card, n) => {
+      if (n === i) card.classList.remove("locked");
+      card.classList.toggle("closed", n !== i);
+    });
+  }
+  function nextStep(i) {
+    if (i === 0 && !val("fullName")) { alert("Please enter your full name."); return; }
+    const all = steps();
+    all[i].classList.add("done");
+    if (i + 1 < all.length) {
+      openStep(i + 1);
+      all[i + 1].scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      openStep(-1);
+      $("generateBtn").style.display = "";
+      $("generateBtn").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+  function setupSteps() {
+    const all = steps();
+    all.forEach((card, i) => {
+      card.classList.add("step", i ? "locked" : "open");
+      if (i) card.classList.add("closed");
+      const title = card.querySelector(".card-title");
+      title.textContent = `${i + 1}. ${title.textContent}`;
+      title.onclick = () => openStep(i);
+      const next = document.createElement("button");
+      next.type = "button"; next.className = "confirm-btn next-btn";
+      next.textContent = i + 1 < all.length ? "Next ➜" : "Finish ✓";
+      next.onclick = () => nextStep(i);
+      card.appendChild(next);
+    });
+    $("generateBtn").style.display = "none";
+  }
+  function showAllSteps() {
+    steps().forEach(card => card.classList.remove("locked"));
+    openStep(0);
+    $("generateBtn").style.display = "";
   }
 
   function editInstructions() {
@@ -866,6 +916,7 @@ footer {
   const editPresets = ["Fix grammar","Improve structure","Add keywords","Professional tone","SA context"];
   editPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("editTags")?.appendChild(t); });
   
+  setupSteps();
 </script>
 </body>
 </html>
