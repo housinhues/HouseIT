@@ -359,6 +359,11 @@ footer {
         <div class="tag-wrap" id="skillTags"></div>
         <div class="fld"><label>Custom skills (comma)</label><input id="customSkills" placeholder="e.g. SAP, CCTV, First Aid"></div>
       </div>
+      <div class="card">
+        <div class="card-title">🗣️ Languages & References</div>
+        <div class="fld"><label>Languages (comma)</label><input id="languages" placeholder="e.g. Setswana, English"></div>
+        <div class="fld" style="margin-top:12px"><label>References (one per line)</label><textarea id="references" rows="3" placeholder="Name, role, phone (blank = Available on request)"></textarea></div>
+      </div>
     </div>
 
     <div id="refineOnly" style="display:none">
@@ -366,10 +371,7 @@ footer {
         <div class="card-title">✍️ Edit Instructions</div>
         <div class="tag-wrap" id="editTags"></div>
         <div class="fld"><label>Specific notes for AI</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, improve tone, add keywords..."></textarea></div>
-        <div class="upload-zone" style="margin-top:16px; border:2px dashed var(--border); border-radius:16px; padding:24px; text-align:center; cursor:pointer" onclick="document.getElementById('fileInput').click()">
-          📎 Upload existing CV (PDF/Image)
-        </div>
-        <input type="file" id="fileInput" accept=".pdf,.jpg,.png,.txt" style="display:none" onchange="handleUpload(this)">
+        <p style="font-size:0.75rem; color:var(--text-muted); margin-top:12px">File upload is coming soon. Type the customer's CV details in the sections above.</p>
       </div>
     </div>
 
@@ -383,10 +385,12 @@ footer {
 
     <div id="outputPanel" style="display:none; margin-top:32px">
       <div class="card">
-        <div class="card-title">📄 Review & Edit Before Printing</div>
-        <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:16px">Edit any field below — the PDF layout will not break from these changes. Then download.</p>
+        <div class="card-title">📄 Review & Edit Before Printing — Classic template</div>
+        <div id="aiWarning" role="alert" style="display:none; background:#fdecea; color:#8a1c12; border:1px solid #f5c2bd; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:0.85rem"></div>
+        <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:16px">Complete or clear every [Add …] guide line, then download.</p>
         <div id="cvEditFields"></div>
         <div style="display:flex; gap:12px; margin-top:20px; flex-wrap:wrap">
+          <button class="tag" onclick="clearGuides()">🧹 Clear guide lines</button>
           <button class="tag" onclick="downloadPdf()">⬇️ Download PDF</button>
           <button class="tag" onclick="copyCV()">📋 Copy as text</button>
           <button class="tag" onclick="resetForm()">➕ New customer</button>
@@ -426,7 +430,6 @@ footer {
   let addons = []; // { id, qty, price, label }
   let dailyRevenue = 0;
   let orderCount = 0;
-  let uploadedFileText = "";
 
   // Load daily stats from localStorage
   function loadStats() {
@@ -455,8 +458,8 @@ footer {
   function toggleRefineScratch() {
     const scratchDiv = document.getElementById("scratchOnly");
     const refineDiv = document.getElementById("refineOnly");
-    if (currentService === "full") { scratchDiv.style.display = "block"; refineDiv.style.display = "none"; }
-    else { scratchDiv.style.display = "none"; refineDiv.style.display = "block"; }
+    scratchDiv.style.display = "block";
+    refineDiv.style.display = currentService === "full" ? "none" : "block";
   }
 
   // Addons rendering
@@ -501,160 +504,175 @@ footer {
   function addExp() { expIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Job title"></div><div class="fld"><input placeholder="Employer"></div></div><div class="row"><div class="fld"><input placeholder="Start date"></div><div class="fld"><input placeholder="End date"></div></div><div class="fld"><textarea placeholder="Key duties & achievements" rows="2"></textarea></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("expList").appendChild(div); }
   function addEdu() { eduIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Qualification"></div><div class="fld"><input placeholder="Institution"></div></div><div class="row"><div class="fld"><input placeholder="Year"></div><div class="fld"><input placeholder="Subjects"></div></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("eduList").appendChild(div); }
   
-  function handleUpload(fileInput) { if(fileInput.files[0]) uploadedFileText = `[User uploaded: ${fileInput.files[0].name}] – refine mode active.`; document.querySelector(".upload-zone").innerHTML = "✅ File loaded for refinement"; }
-
   const HOUSEIT_WORKER_BASE = "https://houseit.housinghues.workers.dev";
   let currentSchema = null; // the single source of truth once generation succeeds
+  let pendingOrder = null;  // sale not yet counted
 
-  function buildFallbackSchema(name) {
-    const exps = Array.from(document.querySelectorAll("#expList .rep-item")).map(e => {
-      const i = e.querySelectorAll("input,textarea");
-      return { title: i[0]?.value || "", employer: i[1]?.value || "", start: i[2]?.value || "", end: i[3]?.value || "", duties: i[4]?.value || "" };
-    });
-    const edus = Array.from(document.querySelectorAll("#eduList .rep-item")).map(e => {
-      const i = e.querySelectorAll("input");
-      return { qualification: i[0]?.value || "", institution: i[1]?.value || "", year: i[2]?.value || "", subjects: i[3]?.value || "" };
-    });
+  const val = id => (document.getElementById(id)?.value || "").trim();
+  const split = (v, by) => v.split(by).map(s => s.trim()).filter(Boolean);
+
+  function collectCv(name) {
+    const rows = (sel, keys) => Array.from(document.querySelectorAll(sel)).map(el => {
+      const i = el.querySelectorAll("input,textarea");
+      return Object.fromEntries(keys.map((k, n) => [k, (i[n]?.value || "").trim()]));
+    }).filter(r => Object.values(r).some(Boolean));
     const skillTags = Array.from(document.querySelectorAll("#skillTags .tag.on")).map(t => t.innerText);
-    const customSkills = (document.getElementById("customSkills").value || "").split(",").map(s => s.trim()).filter(Boolean);
     return {
-      candidate: { name, phone: document.getElementById("phone").value, email: document.getElementById("email").value, city: document.getElementById("city").value },
-      target: { role: document.getElementById("jobTarget")?.value || "", summary: document.getElementById("summary")?.value || "Experienced and dedicated professional with a strong track record." },
-      experience: exps,
-      education: edus,
-      skills: [...skillTags, ...customSkills],
+      candidate: { name, phone: val("phone"), email: val("email"), city: val("city") },
+      target: { role: val("jobTarget"), summary: val("summary") },
+      experience: rows("#expList .rep-item", ["title","employer","start","end","duties"]),
+      education: rows("#eduList .rep-item", ["qualification","institution","year","subjects"]),
+      skills: [...skillTags, ...split(val("customSkills"), ",")],
+      languages: split(val("languages"), ","),
+      references: split(val("references"), "\n"),
     };
   }
 
-  function buildPrompt(name) {
-    if (currentService === "full") {
-      const exps = Array.from(document.querySelectorAll("#expList .rep-item")).map(e => {
-        const i = e.querySelectorAll("input,textarea");
-        return `Role: ${i[0]?.value || ""}, Employer: ${i[1]?.value || ""}, Dates: ${i[2]?.value || ""}–${i[3]?.value || ""}, Duties: ${i[4]?.value || ""}`;
-      }).join("\n");
-      const edus = Array.from(document.querySelectorAll("#eduList .rep-item")).map(e => {
-        const i = e.querySelectorAll("input");
-        return `Qualification: ${i[0]?.value || ""}, Institution: ${i[1]?.value || ""}, Year: ${i[2]?.value || ""}, Subjects: ${i[3]?.value || ""}`;
-      }).join("\n");
-      const skillTags = Array.from(document.querySelectorAll("#skillTags .tag.on")).map(t => t.innerText).join(", ");
-      return `Build a full professional CV from scratch.\nName: ${name}\nTarget role: ${document.getElementById("jobTarget").value}\nPhone: ${document.getElementById("phone").value}\nEmail: ${document.getElementById("email").value}\nLocation: ${document.getElementById("city").value}\nSummary: ${document.getElementById("summary").value}\nWork experience:\n${exps}\nEducation:\n${edus}\nSkills: ${skillTags}${document.getElementById("customSkills").value ? ", " + document.getElementById("customSkills").value : ""}`;
-    } else {
-      const editTags = Array.from(document.querySelectorAll("#editTags .tag.on")).map(t => t.innerText).join(", ");
-      return `Refine an existing CV (${SERVICES[currentService]?.name}).\nCandidate: ${name}\nContact: ${document.getElementById("phone").value}\nRequested edits: ${editTags}\nNotes: ${document.getElementById("editNotes").value}\n${uploadedFileText || "No file uploaded — improve based on notes only."}`;
+  function editInstructions() {
+    if (currentService === "full") return "";
+    const tags = Array.from(document.querySelectorAll("#editTags .tag.on")).map(t => t.innerText).join(", ");
+    return [tags, val("editNotes")].filter(Boolean).join(". ");
+  }
+
+  // Every block is always present; missing details get a guide line.
+  const GUIDES = {
+    candidate: { phone: "[Add phone number]", email: "[Add email]", city: "[Add town / province]" },
+    target: { role: "[Add target role]", summary: "[Add a short professional profile]" },
+    experience: { title: "[Add job title]", employer: "[Add employer]", start: "[Add start date]", end: "[Add end date]", duties: "[Add main duties]" },
+    education: { qualification: "[Add qualification]", institution: "[Add school / institution]", year: "[Add year]", subjects: "[Add subjects]" },
+  };
+  function fillGuides(cv) {
+    const fill = (obj, guide) => { for (const k in guide) if (!obj[k]) obj[k] = guide[k]; return obj; };
+    fill(cv.candidate, GUIDES.candidate);
+    fill(cv.target, GUIDES.target);
+    for (const key of ["experience","education"]) {
+      if (!cv[key].length) cv[key].push({});
+      cv[key].forEach(r => fill(r, GUIDES[key]));
     }
+    if (!cv.skills.length) cv.skills = ["[Add skills]"];
+    if (!cv.languages.length) cv.languages = ["[Add languages]"];
+    if (!cv.references.length) cv.references = ["Available on request"];
+    return cv;
+  }
+  const isGuide = v => typeof v === "string" && v.startsWith("[Add ");
+  const hasGuides = v => isGuide(v) || (v && typeof v === "object" && Object.values(v).some(hasGuides));
+  function clearGuides() {
+    if (!currentSchema) return;
+    (function wipe(o) {
+      for (const k in o) {
+        if (isGuide(o[k])) o[k] = "";
+        else if (o[k] && typeof o[k] === "object") { wipe(o[k]); if (Array.isArray(o[k])) o[k] = o[k].filter(x => x !== ""); }
+      }
+    })(currentSchema);
+    renderEditFields(currentSchema);
+  }
+
+  function countOrder() {
+    if (!pendingOrder) return;
+    dailyRevenue += pendingOrder.price;
+    orderCount++;
+    saveStats();
+    loadStats();
+    addToOrderHistory(pendingOrder.label);
+    pendingOrder = null;
   }
 
   async function generateCV() {
-    const name = document.getElementById("fullName").value.trim();
+    const name = val("fullName");
     if (!name) { alert("Candidate name required"); return; }
     document.getElementById("loader").classList.add("show");
 
-    let schema;
+    const typed = collectCv(name);
+    const price = parseInt(document.getElementById("totalAmount").innerText.replace("TOTAL: R","")) || 0;
+    pendingOrder = { price, label: `${name} — ${SERVICES[currentService]?.name} — R${price}` };
+    const warning = document.getElementById("aiWarning");
+    warning.style.display = "none";
+
+    let schema, aiOk = false;
     try {
       const res = await fetch(`${HOUSEIT_WORKER_BASE}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: buildPrompt(name) })
+        body: JSON.stringify({ cv: typed, instructions: editInstructions() })
       });
       if (!res.ok) throw new Error(`Worker returned ${res.status}`);
       const data = await res.json();
       if (!data.cv) throw new Error("Worker response missing 'cv'");
       schema = data.cv;
+      aiOk = true;
     } catch (err) {
-      console.error("HouseIT AI generation failed, using local fallback:", err);
-      schema = buildFallbackSchema(name);
+      console.error("HouseIT AI generation failed:", err);
+      schema = typed;
+      warning.textContent = `⚠️ AI writing failed (${err.message}). This is only the typed text, and the sale is not counted yet. Tap Generate to retry. Downloading counts the sale.`;
+      warning.style.display = "block";
     }
 
-    currentSchema = schema;
-    renderEditFields(schema);
+    currentSchema = fillGuides(schema);
+    renderEditFields(currentSchema);
     document.getElementById("outputPanel").style.display = "block";
-
-    // add order to daily stats
-    const totalPrice = parseInt(document.getElementById("totalAmount").innerText.replace("TOTAL: R",""));
-    dailyRevenue += totalPrice;
-    orderCount++;
-    saveStats();
-    loadStats();
-    addToOrderHistory(`${name} — ${SERVICES[currentService]?.name} — R${totalPrice}`);
+    if (aiOk) countOrder();
     document.getElementById("loader").classList.remove("show");
+    document.getElementById("outputPanel").scrollIntoView({ behavior: "smooth" });
   }
 
-  // Renders editable fields bound to currentSchema. Edits here only ever change
-  // data — never layout — because the PDF template on the Worker side owns layout.
+  // Editable fields bound to currentSchema, in the same order as the printed blocks.
   function renderEditFields(schema) {
     const c = document.getElementById("cvEditFields");
     c.innerHTML = "";
 
-    function field(label, value, onInput) {
+    function title(t) {
+      const h = document.createElement("div");
+      h.className = "card-title";
+      h.style.margin = "18px 0 10px";
+      h.textContent = t;
+      c.appendChild(h);
+    }
+    function field(label, value, onInput, long) {
       const wrap = document.createElement("div");
       wrap.className = "fld";
       wrap.style.marginBottom = "10px";
-      wrap.innerHTML = `<label>${label}</label>`;
-      const input = document.createElement("input");
+      const l = document.createElement("label");
+      l.textContent = label;
+      const input = document.createElement(long ? "textarea" : "input");
+      if (long) input.rows = 3;
       input.value = value || "";
-      input.oninput = () => onInput(input.value);
-      wrap.appendChild(input);
+      const mark = () => input.style.borderColor = isGuide(input.value) ? "var(--accent)" : "";
+      input.onfocus = () => { if (isGuide(input.value)) input.select(); };
+      input.oninput = () => { onInput(input.value); mark(); };
+      mark();
+      wrap.append(l, input);
       c.appendChild(wrap);
     }
+    const bind = (obj, k, label, long) => field(label, obj[k], v => obj[k] = v, long);
+    const lines = (key, label, by, joiner, long) => field(label, schema[key].join(joiner), v => schema[key] = split(v, by), long);
 
-    field("Name", schema.candidate.name, v => schema.candidate.name = v);
-    field("Phone", schema.candidate.phone, v => schema.candidate.phone = v);
-    field("Email", schema.candidate.email, v => schema.candidate.email = v);
-    field("City", schema.candidate.city, v => schema.candidate.city = v);
-    field("Target Role", schema.target.role, v => schema.target.role = v);
-
-    const sumWrap = document.createElement("div");
-    sumWrap.className = "fld";
-    sumWrap.style.marginBottom = "10px";
-    sumWrap.innerHTML = `<label>Summary</label>`;
-    const sumTa = document.createElement("textarea");
-    sumTa.rows = 3;
-    sumTa.value = schema.target.summary || "";
-    sumTa.oninput = () => schema.target.summary = sumTa.value;
-    sumWrap.appendChild(sumTa);
-    c.appendChild(sumWrap);
-
-    schema.experience.forEach((exp, i) => {
-      const block = document.createElement("div");
-      block.style.cssText = "background:var(--paper);padding:12px;border-radius:12px;margin-bottom:10px";
-      block.innerHTML = `<div style="font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--text-muted);margin-bottom:6px">EXPERIENCE ${i+1}</div>`;
-      c.appendChild(block);
-      ["title","employer","start","end","duties"].forEach(k => {
-        const wrap = document.createElement("div");
-        wrap.className = "fld";
-        wrap.style.marginBottom = "6px";
-        wrap.innerHTML = `<label>${k}</label>`;
-        const input = document.createElement("input");
-        input.value = exp[k] || "";
-        input.oninput = () => exp[k] = input.value;
-        wrap.appendChild(input);
-        block.appendChild(wrap);
-      });
+    title("Personal details");
+    bind(schema.candidate, "name", "Name");
+    bind(schema.target, "role", "Target role");
+    bind(schema.candidate, "phone", "Phone");
+    bind(schema.candidate, "email", "Email");
+    bind(schema.candidate, "city", "Location");
+    title("Professional profile");
+    bind(schema.target, "summary", "Profile", true);
+    schema.experience.forEach((e, i) => {
+      title(`Work experience ${i+1}`);
+      bind(e, "title", "Job title"); bind(e, "employer", "Employer");
+      bind(e, "start", "Start"); bind(e, "end", "End"); bind(e, "duties", "Duties", true);
     });
-
-    schema.education.forEach((ed, i) => {
-      const block = document.createElement("div");
-      block.style.cssText = "background:var(--paper);padding:12px;border-radius:12px;margin-bottom:10px";
-      block.innerHTML = `<div style="font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--text-muted);margin-bottom:6px">EDUCATION ${i+1}</div>`;
-      c.appendChild(block);
-      ["qualification","institution","year","subjects"].forEach(k => {
-        const wrap = document.createElement("div");
-        wrap.className = "fld";
-        wrap.style.marginBottom = "6px";
-        wrap.innerHTML = `<label>${k}</label>`;
-        const input = document.createElement("input");
-        input.value = ed[k] || "";
-        input.oninput = () => ed[k] = input.value;
-        wrap.appendChild(input);
-        block.appendChild(wrap);
-      });
+    schema.education.forEach((e, i) => {
+      title(`Education ${i+1}`);
+      bind(e, "qualification", "Qualification"); bind(e, "institution", "Institution");
+      bind(e, "year", "Year"); bind(e, "subjects", "Subjects");
     });
-
-    field("Skills (comma separated)", schema.skills.join(", "), v => schema.skills = v.split(",").map(s => s.trim()).filter(Boolean));
+    title("Skills, languages & references");
+    lines("skills", "Skills (comma separated)", ",", ", ");
+    lines("languages", "Languages (comma separated)", ",", ", ");
+    lines("references", "References (one per line)", "\n", "\n", true);
   }
 
   async function downloadPdf() {
     if (!currentSchema) { alert("No CV generated yet."); return; }
+    if (hasGuides(currentSchema)) { alert("Complete or clear the [Add …] guide lines first."); return; }
     document.getElementById("loader").classList.add("show");
     try {
       const res = await fetch(`${HOUSEIT_WORKER_BASE}/render-pdf`, {
@@ -672,6 +690,7 @@ footer {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      countOrder();
     } catch (err) {
       console.error("PDF download failed:", err);
       alert("PDF generation failed — check your connection and try again.");
@@ -684,8 +703,9 @@ footer {
   function clearPrintQueue() { localStorage.removeItem("orderHistory"); renderOrderHistory(); }
   function copyCV() {
     if (!currentSchema) { alert("No CV generated yet."); return; }
+    if (hasGuides(currentSchema)) { alert("Complete or clear the [Add …] guide lines first."); return; }
     const s = currentSchema;
-    const text = `${s.candidate.name}\n${s.candidate.phone} | ${s.candidate.email} | ${s.candidate.city}\n\nTARGET: ${s.target.role}\n${s.target.summary}\n\nEXPERIENCE\n${s.experience.map(e => `${e.title} — ${e.employer} (${e.start}–${e.end})\n${e.duties}`).join("\n")}\n\nEDUCATION\n${s.education.map(e => `${e.qualification} — ${e.institution} (${e.year})`).join("\n")}\n\nSKILLS\n${s.skills.join(", ")}`;
+    const text = `${s.candidate.name}\n${s.candidate.phone} | ${s.candidate.email} | ${s.candidate.city}\n\nTARGET: ${s.target.role}\n${s.target.summary}\n\nEXPERIENCE\n${s.experience.map(e => `${e.title} — ${e.employer} (${e.start}–${e.end})\n${e.duties}`).join("\n")}\n\nEDUCATION\n${s.education.map(e => `${e.qualification} — ${e.institution} (${e.year})`).join("\n")}\n\nSKILLS\n${s.skills.join(", ")}\n\nLANGUAGES\n${s.languages.join(", ")}\n\nREFERENCES\n${s.references.join("\n") || "Available on request"}`;
     navigator.clipboard.writeText(text);
     alert("Copied to clipboard");
   }
