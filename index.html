@@ -371,7 +371,9 @@ footer {
         <div class="card-title">✍️ Edit Instructions</div>
         <div class="tag-wrap" id="editTags"></div>
         <div class="fld"><label>Specific notes for AI</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, improve tone, add keywords..."></textarea></div>
-        <p style="font-size:0.75rem; color:var(--text-muted); margin-top:12px">File upload is coming soon. Type the customer's CV details in the sections above.</p>
+        <button type="button" class="upload-zone" style="margin-top:16px; width:100%; border:2px dashed var(--border); border-radius:16px; padding:24px; background:none; cursor:pointer; font:inherit" onclick="document.getElementById('fileInput').click()">📎 Upload old CV (PDF or text file)</button>
+        <input type="file" id="fileInput" accept=".pdf,.txt,application/pdf,text/plain" style="display:none" onchange="handleUpload(this)">
+        <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">The details fill in the sections above for you to check.</p>
       </div>
     </div>
 
@@ -526,6 +528,76 @@ footer {
       languages: split(val("languages"), ","),
       references: split(val("references"), "\n"),
     };
+  }
+
+  const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
+
+  async function readFile(file) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return file.text();
+    const pdfjs = await import(PDFJS + "pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+    let out = "";
+    for (let n = 1; n <= Math.min(doc.numPages, 6); n++) {
+      const content = await (await doc.getPage(n)).getTextContent();
+      out += content.items.map(i => i.str + (i.hasEOL ? "\n" : " ")).join("") + "\n";
+    }
+    return out;
+  }
+
+  function fillForm(cv, phone, email) {
+    const set = (id, v) => document.getElementById(id).value = v || "";
+    set("fullName", cv.candidate.name); set("phone", phone); set("email", email); set("city", cv.candidate.city);
+    set("jobTarget", cv.target.role); set("summary", cv.target.summary);
+    set("customSkills", cv.skills.join(", ")); set("languages", cv.languages.join(", ")); set("references", cv.references.join("\n"));
+    document.querySelectorAll("#skillTags .tag.on").forEach(t => t.classList.remove("on"));
+    const fill = (listId, add, items, keys) => {
+      const list = document.getElementById(listId);
+      list.innerHTML = "";
+      items.forEach(item => {
+        add();
+        const inputs = list.lastElementChild.querySelectorAll("input,textarea");
+        keys.forEach((k, n) => inputs[n].value = item[k] || "");
+      });
+    };
+    fill("expList", addExp, cv.experience, ["title","employer","start","end","duties"]);
+    fill("eduList", addEdu, cv.education, ["qualification","institution","year","subjects"]);
+  }
+
+  async function handleUpload(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const status = document.getElementById("uploadStatus");
+    const say = (msg, bad) => { status.textContent = msg; status.style.color = bad ? "#8a1c12" : "var(--text-muted)"; };
+    document.getElementById("loader").classList.add("show");
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("File is larger than 5 MB.");
+      const raw = (await readFile(file)).trim();
+      if (raw.length < 40) throw new Error("No readable text found. Scans and photos are not supported yet.");
+      // Contact and ID numbers are picked out here and masked before anything is sent.
+      const emailRe = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+      const phoneRe = /(\+27|\b0)[\s-]?\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/g;
+      const email = (raw.match(emailRe) || [""])[0];
+      const phone = (raw.match(phoneRe) || [""])[0];
+      const masked = raw.replace(emailRe, " ").replace(/\b\d{6}\s?\d{4}\s?\d{3}\b/g, " ");
+      // Referees keep their numbers; only the candidate's own (first) number is masked.
+      const res = await fetch(`${HOUSEIT_WORKER_BASE}/parse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: phone ? masked.split(phone).join(" ") : masked })
+      });
+      if (!res.ok) throw new Error(`Worker returned ${res.status}`);
+      const data = await res.json();
+      fillForm(data.cv, phone, email);
+      document.getElementById("outputPanel").style.display = "none";
+      currentSchema = null;
+      say(`✅ Loaded ${file.name}. Check every section against the original, then tap Generate.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
+    } catch (err) {
+      console.error("Upload failed:", err);
+      say(`⚠️ Could not load the CV: ${err.message}`, true);
+    }
+    input.value = "";
+    document.getElementById("loader").classList.remove("show");
   }
 
   function editInstructions() {
