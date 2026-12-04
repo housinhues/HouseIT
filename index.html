@@ -296,6 +296,14 @@ footer {
   .row { grid-template-columns: 1fr; }
   .header { flex-direction: column; align-items: stretch; text-align: center; }
 }
+.choice { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.choice button, .btn { font:inherit; cursor:pointer; border:1.5px solid var(--border); background:var(--paper); border-radius:16px; padding:16px 12px; color:var(--ink); }
+.btn { border-radius:40px; padding:8px 16px; font-size:0.8rem; }
+.choice button.on { border-color:var(--accent); background:var(--accent-light); font-weight:700; }
+.staff-btn { background:none; border:1px solid var(--ink-3); color:var(--accent-2); border-radius:40px; padding:8px 18px; font:inherit; font-size:0.8rem; cursor:pointer; }
+.order { border-bottom:1px solid var(--border); padding:14px 0; }
+.order .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center; }
+.order select { padding:8px; border-radius:10px; border:1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -303,27 +311,35 @@ footer {
 <div class="header">
   <div class="brand-area">
     <div class="wordmark">House<em>IT</em></div>
-    <div class="badge">⚡ Housing Hues Division • Café SaaS</div>
+    <div class="badge">⚡ Housing Hues Division</div>
   </div>
-  <div class="cafe-stats">
-    <span>☕ Partner Hub</span> | Today: <span id="dailyCount">0</span> CVs | Revenue: <span id="dailyRev">R0</span>
-  </div>
+  <button class="staff-btn" id="staffBtn" onclick="openStaff()">🔒 Staff</button>
 </div>
 
-<div class="nav">
-  <button class="nav-btn active" onclick="switchPage('build',this)">⚡ CV Studio</button>
-  <button class="nav-btn" onclick="switchPage('orders',this)">📋 Orders & Print</button>
-</div>
-
-<!-- BUILD PAGE -->
+<!-- CUSTOMER SCREEN -->
 <div id="page-build" class="page active">
   <div class="main">
     <div class="card">
-      <div class="card-title">📦 Select Service Package</div>
-      <div class="pricing-grid" id="serviceGrid"></div>
-      
-      <div class="card-title" style="margin-top: 20px;">➕ Add‑ons (optional)</div>
-      <div class="addons-grid" id="addonsGrid"></div>
+      <div class="card-title">What do you need?</div>
+      <div class="choice">
+        <button type="button" id="modeNew" class="on" onclick="setMode('new')">📝 New CV</button>
+        <button type="button" id="modeUpdate" onclick="setMode('update')">♻️ Update my old CV</button>
+      </div>
+    </div>
+
+    <div id="refineOnly" style="display:none">
+      <div class="card">
+        <div class="card-title">📎 Your old CV</div>
+        <div class="choice">
+          <button type="button" onclick="document.getElementById('cameraInput').click()">📷 Take a photo</button>
+          <button type="button" onclick="document.getElementById('fileInput').click()">📁 Choose photos or PDF</button>
+        </div>
+        <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="handleUpload(this)">
+        <input type="file" id="fileInput" accept="image/*,.pdf,.txt,application/pdf,text/plain" multiple style="display:none" onchange="handleUpload(this)">
+        <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">For more than one page, choose all the photos together. Your CV is read by an online AI service.</p>
+        <div class="tag-wrap" id="editTags"></div>
+        <div class="fld"><label>What should change?</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, new job to add..."></textarea></div>
+      </div>
     </div>
 
     <div class="card" id="candidateDetails">
@@ -366,153 +382,86 @@ footer {
       </div>
     </div>
 
-    <div id="refineOnly" style="display:none">
-      <div class="card">
-        <div class="card-title">✍️ Edit Instructions</div>
-        <div class="tag-wrap" id="editTags"></div>
-        <div class="fld"><label>Specific notes for AI</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, improve tone, add keywords..."></textarea></div>
-        <button type="button" class="upload-zone" style="margin-top:16px; width:100%; border:2px dashed var(--border); border-radius:16px; padding:24px; background:none; cursor:pointer; font:inherit" onclick="document.getElementById('fileInput').click()">📎 Upload old CV (PDF or text file)</button>
-        <input type="file" id="fileInput" accept=".pdf,.txt,application/pdf,text/plain" style="display:none" onchange="handleUpload(this)">
-        <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">The details fill in the sections above for you to check.</p>
-      </div>
-    </div>
+    <button class="confirm-btn" id="generateBtn" onclick="generateCV()" style="margin-bottom:24px">✨ CREATE MY CV</button>
 
-    <!-- ORDER SUMMARY -->
-    <div class="order-summary" id="orderSummary">
-      <div class="summary-row"><span>Base service</span><strong id="basePriceLabel">—</strong></div>
-      <div id="addonsSummaryList"></div>
-      <div class="summary-total" id="totalAmount">TOTAL: R0</div>
-      <button class="confirm-btn" id="generateBtn" onclick="generateCV()">🚀 GENERATE & ADD TO QUEUE</button>
-    </div>
-
-    <div id="outputPanel" style="display:none; margin-top:32px">
+    <div id="outputPanel" style="display:none">
       <div class="card">
-        <div class="card-title">📄 Review & Edit Before Printing — Classic template</div>
+        <div class="card-title">📄 Check your CV</div>
         <div id="aiWarning" role="alert" style="display:none; background:#fdecea; color:#8a1c12; border:1px solid #f5c2bd; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:0.85rem"></div>
-        <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:16px">Complete or clear every [Add …] guide line, then download.</p>
+        <p style="font-size:0.8rem; color:var(--text-muted)">Correct anything that is wrong. Fill in the highlighted lines or leave them to show "None listed".</p>
         <div id="cvEditFields"></div>
-        <div style="display:flex; gap:12px; margin-top:20px; flex-wrap:wrap">
-          <button class="tag" onclick="clearGuides()">🧹 Clear guide lines</button>
-          <button class="tag" onclick="downloadPdf()">⬇️ Download PDF</button>
-          <button class="tag" onclick="copyCV()">📋 Copy as text</button>
-          <button class="tag" onclick="resetForm()">➕ New customer</button>
-        </div>
+        <button class="confirm-btn" onclick="sendToCounter()">✅ SEND TO COUNTER</button>
       </div>
     </div>
-  </div>
-</div>
 
-<!-- ORDERS PAGE (minimal dashboard for printing) -->
-<div id="page-orders" class="page">
-  <div class="main">
-    <div class="card">
-      <div class="card-title">🖨️ Print Queue & Daily Orders</div>
-      <div id="orderHistory" style="margin-bottom:20px"></div>
-      <button class="confirm-btn" onclick="clearPrintQueue()" style="background:#555">Clear completed</button>
+    <div class="card" id="sentPanel" style="display:none; text-align:center">
+      <div class="card-title">Sent</div>
+      <p>Thank you. Please see a staff member to pay and collect your CV.</p>
+      <button class="confirm-btn" onclick="resetForm()">Done</button>
     </div>
   </div>
 </div>
 
-<footer>© 2026 Housing Hues — HouseIT Division • Partner Café SaaS • AI-powered CV production</footer>
-<div class="loader-overlay" id="loader"><div class="spinner"></div><div>HouseIT AI engine • generating professional CV</div></div>
+<!-- STAFF AREA -->
+<div id="page-staff" class="page">
+  <div class="main">
+    <button class="btn" onclick="lockStaff()" style="margin-bottom:16px">← Lock and return to customer screen</button>
+    <div class="card">
+      <div class="card-title">📊 Today</div>
+      <p><strong id="dailyCount">0</strong> sales &nbsp;|&nbsp; <strong id="dailyRev">R0</strong></p>
+    </div>
+    <div class="card">
+      <div class="card-title">🖨️ CVs waiting at the counter</div>
+      <div id="queue"></div>
+    </div>
+    <div class="card" id="staffEditor" style="display:none">
+      <div class="card-title">✏️ Edit CV</div>
+      <div id="staffEditFields"></div>
+      <button class="confirm-btn" onclick="saveEdit()">Save changes</button>
+    </div>
+    <div class="card">
+      <div class="card-title">💳 Price list & walk-in sale</div>
+      <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px">CVs: Full Build R40 · Refine basic R15 · Refine premium R30 (charged from the queue above). Tap printing and ID copies to add them.</p>
+      <div class="addons-grid" id="addonsGrid"></div>
+      <div id="saleTotal" style="font-weight:800; margin-top:12px">Total: R0</div>
+      <div class="order"><div class="actions"><button class="btn" onclick="recordSale()">Record paid sale</button><button class="btn" onclick="clearBasket()">Clear</button></div></div>
+      <div class="card-title" style="margin-top:20px">Recent sales</div>
+      <div id="orderHistory"></div>
+    </div>
+  </div>
+</div>
+
+<footer>© 2026 Housing Hues — HouseIT Division</footer>
+<div class="loader-overlay" id="loader"><div class="spinner"></div><div id="loaderText">Working on your CV…</div></div>
 
 <script>
-  // PRICING CONFIG
-  const SERVICES = {
-    full: { name: "Full Build", price: 40, desc: "PDF + 4 prints + scan" },
-    refine_premium: { name: "Refine (premium)", price: 30, desc: "Template + pro edits" },
-    refine_basic: { name: "Refine (basic)", price: 15, desc: "Grammar & fixes only" },
-    print_bw: { name: "Print B&W", price: 7, desc: "per page" },
-    print_color: { name: "Print Color", price: 15, desc: "per page" },
-    id_copy: { name: "ID Copy (front/back)", price: 4, desc: "color" },
-    id_copy_bw: { name: "ID Copy B&W", price: 3, desc: "front/back" }
-  };
-  
-  let currentService = "full";
-  let addons = []; // { id, qty, price, label }
-  let dailyRevenue = 0;
-  let orderCount = 0;
+  const CV_SERVICES = { full: { name: "Full Build", price: 40 }, refine_basic: { name: "Refine (basic)", price: 15 }, refine_premium: { name: "Refine (premium)", price: 30 } };
+  const ITEMS = { print_bw: { name: "Print B&W (page)", price: 7 }, print_color: { name: "Print Color (page)", price: 15 }, id_copy: { name: "ID Copy color (front/back)", price: 4 }, id_copy_bw: { name: "ID Copy B&W (front/back)", price: 3 } };
+  const HOUSEIT_WORKER_BASE = "https://houseit.housinghues.workers.dev";
+  let mode = "new";
+  let currentSchema = null;
+  let aiApplied = true;
+  let basket = {};
+  let editing = null;
 
-  // Load daily stats from localStorage
-  function loadStats() {
-    let rev = localStorage.getItem("houseit_rev");
-    let cnt = localStorage.getItem("houseit_count");
-    dailyRevenue = rev ? parseInt(rev) : 0;
-    orderCount = cnt ? parseInt(cnt) : 0;
-    document.getElementById("dailyRev").innerText = "R"+dailyRevenue;
-    document.getElementById("dailyCount").innerText = orderCount;
-  }
-  function saveStats() { localStorage.setItem("houseit_rev", dailyRevenue); localStorage.setItem("houseit_count", orderCount); }
-  
-  // Render pricing cards
-  function renderServices() {
-    const grid = document.getElementById("serviceGrid");
-    grid.innerHTML = "";
-    for (let [id, svc] of Object.entries(SERVICES)) {
-      const btn = document.createElement("div");
-      btn.className = "price-card" + (currentService === id ? " selected" : "");
-      btn.innerHTML = `<div class="price-title">${svc.name}</div><div class="price-amount">R${svc.price}</div><div class="price-desc">${svc.desc}</div>`;
-      btn.onclick = () => { currentService = id; renderServices(); updateOrderSummary(); toggleRefineScratch(); };
-      grid.appendChild(btn);
-    }
+  const $ = id => document.getElementById(id);
+  const val = id => ($(id)?.value || "").trim();
+  const split = (v, by) => v.split(by).map(s => s.trim()).filter(Boolean);
+  const loading = (on, msg) => { $("loaderText").textContent = msg || "Working on your CV…"; $("loader").classList.toggle("show", on); };
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+  function setMode(m) {
+    mode = m;
+    $("modeNew").classList.toggle("on", m === "new");
+    $("modeUpdate").classList.toggle("on", m === "update");
+    $("refineOnly").style.display = m === "update" ? "block" : "none";
   }
 
-  function toggleRefineScratch() {
-    const scratchDiv = document.getElementById("scratchOnly");
-    const refineDiv = document.getElementById("refineOnly");
-    scratchDiv.style.display = "block";
-    refineDiv.style.display = currentService === "full" ? "none" : "block";
-  }
-
-  // Addons rendering
-  function renderAddons() {
-    const container = document.getElementById("addonsGrid");
-    container.innerHTML = "";
-    const addonList = [
-      { id: "print_bw", label: "🖨️ Extra B&W print", basePrice: 7 },
-      { id: "print_color", label: "🎨 Extra Color print", basePrice: 15 },
-      { id: "id_copy", label: "🆔 ID Copy (color) R4", basePrice: 4 },
-      { id: "id_copy_bw", label: "⚫ ID Copy B&W R3", basePrice: 3 }
-    ];
-    addonList.forEach(a => {
-      const existing = addons.find(x => x.id === a.id);
-      const qty = existing ? existing.qty : 0;
-      const chip = document.createElement("div");
-      chip.className = "addon-chip" + (qty > 0 ? " selected" : "");
-      chip.innerHTML = `${a.label} ${qty > 0 ? `x${qty}` : ""} <span style="font-weight:800">R${(a.basePrice * (qty||0))}</span>`;
-      chip.onclick = (e) => { e.stopPropagation(); incrementAddon(a.id, a.basePrice, a.label); };
-      container.appendChild(chip);
-    });
-  }
-  function incrementAddon(id, pricePer, label) {
-    const existing = addons.find(x => x.id === id);
-    if (existing) { existing.qty++; }
-    else { addons.push({ id, qty: 1, price: pricePer, label }); }
-    renderAddons();
-    updateOrderSummary();
-  }
-  function updateOrderSummary() {
-    const basePrice = SERVICES[currentService]?.price || 0;
-    let total = basePrice;
-    let addonsHtml = "";
-    addons.forEach(a => { total += a.price * a.qty; addonsHtml += `<div class="summary-row"><span>${a.label} x${a.qty}</span><span>R${a.price * a.qty}</span></div>`; });
-    document.getElementById("basePriceLabel").innerHTML = `R${basePrice}`;
-    document.getElementById("addonsSummaryList").innerHTML = addonsHtml;
-    document.getElementById("totalAmount").innerHTML = `TOTAL: R${total}`;
-  }
-
-  // Dynamic form builders
   let expIndex = 0, eduIndex = 0;
   function addExp() { expIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Job title"></div><div class="fld"><input placeholder="Employer"></div></div><div class="row"><div class="fld"><input placeholder="Start date"></div><div class="fld"><input placeholder="End date"></div></div><div class="fld"><textarea placeholder="Key duties & achievements" rows="2"></textarea></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("expList").appendChild(div); }
   function addEdu() { eduIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Qualification"></div><div class="fld"><input placeholder="Institution"></div></div><div class="row"><div class="fld"><input placeholder="Year"></div><div class="fld"><input placeholder="Subjects"></div></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("eduList").appendChild(div); }
   
-  const HOUSEIT_WORKER_BASE = "https://houseit.housinghues.workers.dev";
-  let currentSchema = null; // the single source of truth once generation succeeds
-  let pendingOrder = null;  // sale not yet counted
-
-  const val = id => (document.getElementById(id)?.value || "").trim();
-  const split = (v, by) => v.split(by).map(s => s.trim()).filter(Boolean);
-
   function collectCv(name) {
     const rows = (sel, keys) => Array.from(document.querySelectorAll(sel)).map(el => {
       const i = el.querySelectorAll("input,textarea");
@@ -532,7 +481,31 @@ footer {
 
   const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
 
+  async function post(path, payload) {
+    const res = await fetch(HOUSEIT_WORKER_BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    if (!res.ok) throw new Error(`Service error ${res.status}`);
+    return res;
+  }
+
+  // Shrinks a photo or page so it uploads quickly on mobile data.
+  function toJpeg(source, w, h) {
+    const scale = Math.min(1, 1800 / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(source, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+  const ocr = async image => (await (await post("/ocr", { image })).json()).text;
+
   async function readFile(file) {
+    if (file.type.startsWith("image/")) {
+      let bitmap;
+      try { bitmap = await createImageBitmap(file); }
+      catch { throw new Error("This photo format is not supported. Use a JPG or PNG."); }
+      return ocr(toJpeg(bitmap, bitmap.width, bitmap.height));
+    }
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return file.text();
     const pdfjs = await import(PDFJS + "pdf.min.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
@@ -541,6 +514,16 @@ footer {
     for (let n = 1; n <= Math.min(doc.numPages, 6); n++) {
       const content = await (await doc.getPage(n)).getTextContent();
       out += content.items.map(i => i.str + (i.hasEOL ? "\n" : " ")).join("") + "\n";
+    }
+    if (out.trim().length >= 40) return out;
+    out = ""; // scanned PDF: read the pages as pictures
+    for (let n = 1; n <= Math.min(doc.numPages, 3); n++) {
+      const page = await doc.getPage(n);
+      const viewport = page.getViewport({ scale: 2 });
+      const c = document.createElement("canvas");
+      c.width = viewport.width; c.height = viewport.height;
+      await page.render({ canvasContext: c.getContext("2d"), viewport }).promise;
+      out += (await ocr(toJpeg(c, c.width, c.height))) + "\n";
     }
     return out;
   }
@@ -565,15 +548,17 @@ footer {
   }
 
   async function handleUpload(input) {
-    const file = input.files[0];
-    if (!file) return;
+    const files = Array.from(input.files).slice(0, 4);
+    if (!files.length) return;
     const status = document.getElementById("uploadStatus");
     const say = (msg, bad) => { status.textContent = msg; status.style.color = bad ? "#8a1c12" : "var(--text-muted)"; };
-    document.getElementById("loader").classList.add("show");
+    loading(true, "Reading your CV…");
     try {
-      if (file.size > 5 * 1024 * 1024) throw new Error("File is larger than 5 MB.");
-      const raw = (await readFile(file)).trim();
-      if (raw.length < 40) throw new Error("No readable text found. Scans and photos are not supported yet.");
+      if (files.some(f => f.size > 15 * 1024 * 1024)) throw new Error("A file is larger than 15 MB.");
+      let raw = "";
+      for (const f of files) raw += (await readFile(f)) + "\n";
+      raw = raw.trim();
+      if (raw.length < 40) throw new Error("No readable text found. Take a clearer, well-lit photo of the whole page.");
       // Contact and ID numbers are picked out here and masked before anything is sent.
       const emailRe = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
       const phoneRe = /(\+27|\b0)[\s-]?\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/g;
@@ -581,27 +566,22 @@ footer {
       const phone = (raw.match(phoneRe) || [""])[0];
       const masked = raw.replace(emailRe, " ").replace(/\b\d{6}\s?\d{4}\s?\d{3}\b/g, " ");
       // Referees keep their numbers; only the candidate's own (first) number is masked.
-      const res = await fetch(`${HOUSEIT_WORKER_BASE}/parse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: phone ? masked.split(phone).join(" ") : masked })
-      });
-      if (!res.ok) throw new Error(`Worker returned ${res.status}`);
+      const res = await post("/parse", { text: phone ? masked.split(phone).join(" ") : masked });
       const data = await res.json();
       fillForm(data.cv, phone, email);
       document.getElementById("outputPanel").style.display = "none";
       currentSchema = null;
-      say(`✅ Loaded ${file.name}. Check every section against the original, then tap Generate.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
+      say(`✅ Your old CV is loaded. Check every section below against it, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
     } catch (err) {
       console.error("Upload failed:", err);
       say(`⚠️ Could not load the CV: ${err.message}`, true);
     }
     input.value = "";
-    document.getElementById("loader").classList.remove("show");
+    loading(false);
   }
 
   function editInstructions() {
-    if (currentService === "full") return "";
+    if (mode === "new") return "";
     const tags = Array.from(document.querySelectorAll("#editTags .tag.on")).map(t => t.innerText).join(", ");
     return [tags, val("editNotes")].filter(Boolean).join(". ");
   }
@@ -636,60 +616,50 @@ footer {
         else if (o[k] && typeof o[k] === "object") { wipe(o[k]); if (Array.isArray(o[k])) o[k] = o[k].filter(x => x !== ""); }
       }
     })(currentSchema);
-    renderEditFields(currentSchema);
-  }
-
-  function countOrder() {
-    if (!pendingOrder) return;
-    dailyRevenue += pendingOrder.price;
-    orderCount++;
-    saveStats();
-    loadStats();
-    addToOrderHistory(pendingOrder.label);
-    pendingOrder = null;
-  }
+    }
 
   async function generateCV() {
     const name = val("fullName");
-    if (!name) { alert("Candidate name required"); return; }
-    document.getElementById("loader").classList.add("show");
-
+    if (!name) { alert("Please enter your full name."); return; }
+    loading(true);
     const typed = collectCv(name);
-    const price = parseInt(document.getElementById("totalAmount").innerText.replace("TOTAL: R","")) || 0;
-    pendingOrder = { price, label: `${name} — ${SERVICES[currentService]?.name} — R${price}` };
-    const warning = document.getElementById("aiWarning");
+    const warning = $("aiWarning");
     warning.style.display = "none";
-
-    let schema, aiOk = false;
+    let schema;
     try {
-      const res = await fetch(`${HOUSEIT_WORKER_BASE}/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cv: typed, instructions: editInstructions() })
-      });
-      if (!res.ok) throw new Error(`Worker returned ${res.status}`);
-      const data = await res.json();
-      if (!data.cv) throw new Error("Worker response missing 'cv'");
-      schema = data.cv;
-      aiOk = true;
+      const data = await (await post("/generate", { cv: typed, instructions: editInstructions() })).json();
+      if (!data.cv) throw new Error("Empty reply");
+      schema = data.cv; aiApplied = true;
     } catch (err) {
-      console.error("HouseIT AI generation failed:", err);
-      schema = typed;
-      warning.textContent = `⚠️ AI writing failed (${err.message}). This is only the typed text, and the sale is not counted yet. Tap Generate to retry. Downloading counts the sale.`;
+      console.error("AI writing failed:", err);
+      schema = typed; aiApplied = false;
+      warning.textContent = "⚠️ Writing help is not available right now, so these are your own words. Tap Create my CV to try again.";
       warning.style.display = "block";
     }
-
     currentSchema = fillGuides(schema);
-    renderEditFields(currentSchema);
-    document.getElementById("outputPanel").style.display = "block";
-    if (aiOk) countOrder();
-    document.getElementById("loader").classList.remove("show");
-    document.getElementById("outputPanel").scrollIntoView({ behavior: "smooth" });
+    renderEditFields(currentSchema, $("cvEditFields"));
+    $("outputPanel").style.display = "block";
+    loading(false);
+    $("outputPanel").scrollIntoView({ behavior: "smooth" });
   }
 
+  function sendToCounter() {
+    if (!currentSchema) return;
+    if (hasGuides(currentSchema) && !confirm("Some lines are still empty. Send anyway?")) return;
+    clearGuides();
+    const queue = load("houseit_queue", []);
+    queue.push({ id: Date.now(), cv: currentSchema, service: mode === "new" ? "full" : "refine_basic", ai: aiApplied, paid: false });
+    try { save("houseit_queue", queue); }
+    catch { alert("Could not save. Please call a staff member."); return; }
+    currentSchema = null;
+    document.querySelectorAll("#page-build .card, #refineOnly, #scratchOnly, #generateBtn").forEach(e => e.style.display = "none");
+    $("sentPanel").style.display = "block";
+    window.scrollTo(0, 0);
+  }
+  function resetForm() { window.location.reload(); }
+
   // Editable fields bound to currentSchema, in the same order as the printed blocks.
-  function renderEditFields(schema) {
-    const c = document.getElementById("cvEditFields");
+  function renderEditFields(schema, c) {
     c.innerHTML = "";
 
     function title(t) {
@@ -742,62 +712,139 @@ footer {
     lines("references", "References (one per line)", "\n", "\n", true);
   }
 
-  async function downloadPdf() {
-    if (!currentSchema) { alert("No CV generated yet."); return; }
-    if (hasGuides(currentSchema)) { alert("Complete or clear the [Add …] guide lines first."); return; }
-    document.getElementById("loader").classList.add("show");
+  // ---------- Staff area ----------
+  async function hash(pin) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("houseit:" + pin));
+    return Array.from(new Uint8Array(bytes)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function openStaff() {
+    const stored = load("houseit_pin", null);
+    const pin = prompt(stored ? "Staff PIN" : "First-time setup (staff only): choose a PIN of 4 or more digits");
+    if (pin === null) return;
+    if (!stored) {
+      if (!/^\d{4,}$/.test(pin) || prompt("Enter the PIN again") !== pin) { alert("PIN not set. Use 4 or more digits, entered twice."); return; }
+      save("houseit_pin", await hash(pin));
+    } else if (await hash(pin) !== stored) { alert("Wrong PIN"); return; }
+    showPage("page-staff");
+    renderStaff();
+  }
+  function lockStaff() { editing = null; $("staffEditor").style.display = "none"; basket = {}; showPage("page-build"); }
+  function showPage(id) {
+    document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === id));
+    $("staffBtn").style.display = id === "page-staff" ? "none" : "";
+    window.scrollTo(0, 0);
+  }
+
+  const today = () => new Date().toLocaleDateString("en-CA");
+  function stats() { const s = load("houseit_stats", null); return s && s.date === today() ? s : { date: today(), count: 0, rev: 0 }; }
+  function countSale(label, price) {
+    const s = stats(); s.count++; s.rev += price; save("houseit_stats", s);
+    const h = load("houseit_sales", []);
+    h.unshift(`${new Date().toLocaleString("en-ZA")} — ${label} — R${price}`);
+    save("houseit_sales", h.slice(0, 20));
+  }
+
+  const basketTotal = () => Object.entries(basket).reduce((t, [id, q]) => t + ITEMS[id].price * q, 0);
+  function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+  function button(label, fn) { const b = el("button", label, "btn"); b.type = "button"; b.onclick = fn; return b; }
+
+  function renderStaff() {
+    const s = stats();
+    $("dailyCount").textContent = s.count;
+    $("dailyRev").textContent = "R" + s.rev;
+
+    const q = $("queue"); q.innerHTML = "";
+    const queue = load("houseit_queue", []);
+    if (!queue.length) q.textContent = "No CVs waiting.";
+    queue.forEach(o => {
+      const row = el("div", "", "order");
+      row.appendChild(el("strong", o.cv.candidate.name));
+      if (!o.ai) row.appendChild(el("div", "⚠️ AI writing was not applied. Check the wording."));
+      if (o.paid) row.appendChild(el("div", "✅ Paid"));
+      const actions = el("div", "", "actions");
+      if (!o.paid) {
+        const select = el("select");
+        for (const [id, svc] of Object.entries(CV_SERVICES)) { const opt = el("option", `${svc.name} — R${svc.price}`); opt.value = id; select.appendChild(opt); }
+        select.value = o.service;
+        select.onchange = () => update(o.id, x => x.service = select.value);
+        actions.appendChild(select);
+      }
+      actions.append(button("Edit", () => startEdit(o.id)), button(o.paid ? "⬇️ Download again" : "💵 Paid: download PDF", () => downloadPdf(o.id)), button("🗑 Remove", () => removeOrder(o.id)));
+      row.appendChild(actions);
+      q.appendChild(row);
+    });
+
+    const grid = $("addonsGrid"); grid.innerHTML = "";
+    for (const [id, item] of Object.entries(ITEMS)) {
+      const chip = el("button", `${item.name} R${item.price}${basket[id] ? " ×" + basket[id] : ""}`, "addon-chip" + (basket[id] ? " selected" : ""));
+      chip.type = "button";
+      chip.onclick = () => { basket[id] = (basket[id] || 0) + 1; renderStaff(); };
+      grid.appendChild(chip);
+    }
+    $("saleTotal").textContent = "Total: R" + basketTotal();
+
+    const h = $("orderHistory"); h.innerHTML = "";
+    const sales = load("houseit_sales", []);
+    if (!sales.length) h.textContent = "No sales yet.";
+    sales.forEach(t => h.appendChild(el("div", t, "order")));
+  }
+
+  function update(id, change) { const q = load("houseit_queue", []); const o = q.find(x => x.id === id); if (o) { change(o); save("houseit_queue", q); } return o; }
+  function removeOrder(id) {
+    if (!confirm("Remove this CV and its personal details from this computer?")) return;
+    save("houseit_queue", load("houseit_queue", []).filter(x => x.id !== id));
+    if (editing?.id === id) { editing = null; $("staffEditor").style.display = "none"; }
+    renderStaff();
+  }
+  function clearBasket() { basket = {}; renderStaff(); }
+  function recordSale() {
+    if (!basketTotal()) return;
+    countSale(Object.entries(basket).map(([id, q]) => `${ITEMS[id].name} ×${q}`).join(", "), basketTotal());
+    basket = {}; renderStaff();
+  }
+  function startEdit(id) {
+    editing = structuredClone(load("houseit_queue", []).find(x => x.id === id));
+    renderEditFields(editing.cv, $("staffEditFields"));
+    $("staffEditor").style.display = "block";
+    $("staffEditor").scrollIntoView({ behavior: "smooth" });
+  }
+  function saveEdit() {
+    update(editing.id, o => o.cv = editing.cv);
+    editing = null; $("staffEditor").style.display = "none"; renderStaff();
+  }
+
+  async function downloadPdf(id) {
+    const order = load("houseit_queue", []).find(x => x.id === id);
+    if (!order) return;
+    loading(true, "Preparing PDF…");
     try {
-      const res = await fetch(`${HOUSEIT_WORKER_BASE}/render-pdf`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cv: currentSchema })
-      });
-      if (!res.ok) throw new Error(`Worker returned ${res.status}`);
-      const blob = await res.blob();
+      const blob = await (await post("/render-pdf", { cv: order.cv })).blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(currentSchema.candidate.name || "cv").replace(/\s+/g, "_")}_CV.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      countOrder();
+      a.download = `${order.cv.candidate.name.replace(/\s+/g, "_") || "cv"}_CV.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (!order.paid) {
+        const svc = CV_SERVICES[order.service];
+        countSale(`${order.cv.candidate.name} — ${svc.name}`, svc.price);
+        update(id, o => o.paid = true);
+      }
     } catch (err) {
       console.error("PDF download failed:", err);
-      alert("PDF generation failed — check your connection and try again.");
+      alert("PDF generation failed. Check your connection and try again.");
     }
-    document.getElementById("loader").classList.remove("show");
+    loading(false);
+    renderStaff();
   }
 
-  function addToOrderHistory(text) { let arr = JSON.parse(localStorage.getItem("orderHistory") || "[]"); arr.unshift({text, time: new Date().toLocaleTimeString()}); localStorage.setItem("orderHistory", JSON.stringify(arr.slice(0,15))); renderOrderHistory(); }
-  function renderOrderHistory() { const container = document.getElementById("orderHistory"); if(!container) return; let arr = JSON.parse(localStorage.getItem("orderHistory") || "[]"); container.innerHTML = arr.map(o => `<div style="border-bottom:1px solid var(--border); padding:8px 0">🕒 ${o.time} — ${o.text}</div>`).join("") || "<div>No orders yet</div>"; }
-  function clearPrintQueue() { localStorage.removeItem("orderHistory"); renderOrderHistory(); }
-  function copyCV() {
-    if (!currentSchema) { alert("No CV generated yet."); return; }
-    if (hasGuides(currentSchema)) { alert("Complete or clear the [Add …] guide lines first."); return; }
-    const s = currentSchema;
-    const text = `${s.candidate.name}\n${s.candidate.phone} | ${s.candidate.email} | ${s.candidate.city}\n\nTARGET: ${s.target.role}\n${s.target.summary}\n\nEXPERIENCE\n${s.experience.map(e => `${e.title} — ${e.employer} (${e.start}–${e.end})\n${e.duties}`).join("\n")}\n\nEDUCATION\n${s.education.map(e => `${e.qualification} — ${e.institution} (${e.year})`).join("\n")}\n\nSKILLS\n${s.skills.join(", ")}\n\nLANGUAGES\n${s.languages.join(", ")}\n\nREFERENCES\n${s.references.join("\n") || "Available on request"}`;
-    navigator.clipboard.writeText(text);
-    alert("Copied to clipboard");
-  }
-  function resetForm() { window.location.reload(); }
-  
-  function switchPage(page, btn) {
-    document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-    document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-    document.getElementById(`page-${page}`).classList.add("active");
-    if(btn) btn.classList.add("active");
-    if(page === "orders") renderOrderHistory();
-  }
-  
   // SKILLS TAGS
   const skillPresets = ["Strategic Planning","Client Relations","Financial Admin","Logistics","Leadership","MS Office","Customer Service","Security Compliance"];
   skillPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("skillTags")?.appendChild(t); });
   const editPresets = ["Fix grammar","Improve structure","Add keywords","Professional tone","SA context"];
   editPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("editTags")?.appendChild(t); });
   
-  renderServices(); renderAddons(); toggleRefineScratch(); updateOrderSummary(); loadStats(); renderOrderHistory();
 </script>
 </body>
 </html>
