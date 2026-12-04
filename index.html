@@ -300,6 +300,10 @@ footer {
 .choice button, .btn { font:inherit; cursor:pointer; border:1.5px solid var(--border); background:var(--paper); border-radius:16px; padding:16px 12px; color:var(--ink); }
 .btn { border-radius:40px; padding:8px 16px; font-size:0.8rem; }
 .choice button.on { border-color:var(--accent); background:var(--accent-light); font-weight:700; }
+.templates { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
+.templates button { font:inherit; font-size:0.75rem; cursor:pointer; background:none; border:2px solid var(--border); border-radius:12px; padding:8px; color:var(--ink); }
+.templates button.on { border-color:var(--accent); background:var(--accent-light); font-weight:700; }
+.templates svg { display:block; width:100%; height:auto; margin-bottom:6px; background:#fff; border:1px solid var(--border); }
 .staff-btn { background:none; border:1px solid var(--ink-3); color:var(--accent-2); border-radius:40px; padding:8px 18px; font:inherit; font-size:0.8rem; cursor:pointer; }
 .order { border-bottom:1px solid var(--border); padding:14px 0; }
 .order .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center; }
@@ -390,6 +394,12 @@ footer {
         <div id="aiWarning" role="alert" style="display:none; background:#fdecea; color:#8a1c12; border:1px solid #f5c2bd; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:0.85rem"></div>
         <p style="font-size:0.8rem; color:var(--text-muted)">Correct anything that is wrong. Fill in the highlighted lines or leave them to show "None listed".</p>
         <div id="cvEditFields"></div>
+        <div class="card-title">🎨 Choose a design</div>
+        <div class="templates">
+          <button type="button" data-t="classic" class="on" onclick="setTemplate('classic')"><svg viewBox="0 0 60 84" aria-hidden="true"><rect x="5" y="11" width="50" height="6" fill="#d4d4d4" stroke="#555" stroke-width=".5"/><rect x="5" y="35" width="50" height="6" fill="#d4d4d4" stroke="#555" stroke-width=".5"/><rect x="5" y="59" width="50" height="6" fill="#d4d4d4" stroke="#555" stroke-width=".5"/><rect x="12" y="5" width="36" height="2" fill="#bbb"/><rect x="7" y="21" width="42" height="2" fill="#bbb"/><rect x="7" y="26" width="42" height="2" fill="#bbb"/><rect x="7" y="30" width="42" height="2" fill="#bbb"/><rect x="7" y="45" width="42" height="2" fill="#bbb"/><rect x="7" y="50" width="42" height="2" fill="#bbb"/><rect x="7" y="54" width="42" height="2" fill="#bbb"/><rect x="7" y="69" width="42" height="2" fill="#bbb"/><rect x="7" y="74" width="42" height="2" fill="#bbb"/></svg>Classic</button>
+          <button type="button" data-t="elegant" onclick="setTemplate('elegant')"><svg viewBox="0 0 60 84" aria-hidden="true"><rect width="4" height="84" fill="#dde3ee"/><rect x="20" y="6" width="24" height="2" fill="#222"/><rect x="16" y="11" width="32" height="2" fill="#bbb"/><rect x="9" y="23" width="46" height="1" fill="#d9822b"/><rect x="9" y="19" width="18" height="2" fill="#7a1f1f"/><rect x="9" y="44" width="46" height="1" fill="#d9822b"/><rect x="9" y="40" width="18" height="2" fill="#7a1f1f"/><rect x="9" y="65" width="46" height="1" fill="#d9822b"/><rect x="9" y="61" width="18" height="2" fill="#7a1f1f"/><rect x="9" y="28" width="42" height="2" fill="#bbb"/><rect x="9" y="33" width="42" height="2" fill="#bbb"/><rect x="9" y="37" width="42" height="2" fill="#bbb"/><rect x="9" y="49" width="42" height="2" fill="#bbb"/><rect x="9" y="54" width="42" height="2" fill="#bbb"/><rect x="9" y="58" width="42" height="2" fill="#bbb"/><rect x="9" y="70" width="42" height="2" fill="#bbb"/><rect x="9" y="75" width="42" height="2" fill="#bbb"/></svg>Elegant</button>
+          <button type="button" data-t="modern" onclick="setTemplate('modern')"><svg viewBox="0 0 60 84" aria-hidden="true"><rect width="21" height="84" fill="#27333f"/><circle cx="10.5" cy="13" r="7" fill="#fff"/><rect x="4" y="28" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="33" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="38" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="48" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="53" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="58" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="68" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="73" width="13" height="2" fill="#cfd3d8"/><rect x="26" y="8" width="28" height="2" fill="#b0905f"/><rect x="26" y="22" width="29" height="2" fill="#bbb"/><rect x="26" y="27" width="29" height="2" fill="#bbb"/><rect x="26" y="32" width="29" height="2" fill="#bbb"/><rect x="26" y="43" width="29" height="2" fill="#bbb"/><rect x="26" y="48" width="29" height="2" fill="#bbb"/><rect x="26" y="53" width="29" height="2" fill="#bbb"/><rect x="26" y="63" width="29" height="2" fill="#bbb"/><rect x="26" y="68" width="29" height="2" fill="#bbb"/><rect x="26" y="73" width="29" height="2" fill="#bbb"/></svg>Modern</button>
+        </div>
         <button class="confirm-btn" onclick="sendToCounter()">✅ SEND TO COUNTER</button>
       </div>
     </div>
@@ -441,6 +451,12 @@ footer {
   let mode = "new";
   let currentSchema = null;
   let aiApplied = true;
+  let template = "classic";
+  const TEMPLATES = { classic: "Classic", elegant: "Elegant", modern: "Modern" };
+  function setTemplate(t) {
+    template = t;
+    document.querySelectorAll(".templates button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  }
   let basket = {};
   let editing = null;
 
@@ -648,7 +664,7 @@ footer {
     if (hasGuides(currentSchema) && !confirm("Some lines are still empty. Send anyway?")) return;
     clearGuides();
     const queue = load("houseit_queue", []);
-    queue.push({ id: Date.now(), cv: currentSchema, service: mode === "new" ? "full" : "refine_basic", ai: aiApplied, paid: false });
+    queue.push({ id: Date.now(), template, cv: currentSchema, service: mode === "new" ? "full" : "refine_basic", ai: aiApplied, paid: false });
     try { save("houseit_queue", queue); }
     catch { alert("Could not save. Please call a staff member."); return; }
     currentSchema = null;
@@ -770,6 +786,11 @@ footer {
         select.onchange = () => update(o.id, x => x.service = select.value);
         actions.appendChild(select);
       }
+      const design = el("select");
+      for (const [id, label] of Object.entries(TEMPLATES)) { const opt = el("option", label + " design"); opt.value = id; design.appendChild(opt); }
+      design.value = o.template || "classic";
+      design.onchange = () => update(o.id, x => x.template = design.value);
+      actions.appendChild(design);
       actions.append(button("Edit", () => startEdit(o.id)), button(o.paid ? "⬇️ Download again" : "💵 Paid: download PDF", () => downloadPdf(o.id)), button("🗑 Remove", () => removeOrder(o.id)));
       row.appendChild(actions);
       q.appendChild(row);
@@ -819,7 +840,7 @@ footer {
     if (!order) return;
     loading(true, "Preparing PDF…");
     try {
-      const blob = await (await post("/render-pdf", { cv: order.cv })).blob();
+      const blob = await (await post("/render-pdf", { cv: order.cv, template: order.template })).blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

@@ -4,7 +4,7 @@
  *   POST /generate    { cv, instructions } => { cv }   (Workers AI polishes wording only)
  *   POST /parse       { text }             => { cv }   (sorts an old CV into the blocks)
  *   POST /ocr         { image }            => { text } (reads a photo of a CV)
- *   POST /render-pdf  { cv }               => application/pdf (Classic template)
+ *   POST /render-pdf  { cv }               => application/pdf (classic, elegant or modern)
  *
  * Binding required: AI (see wrangler.toml). No API key needed.
  */
@@ -219,36 +219,39 @@ function safe(value) {
     .trim();
 }
 
-// Classic template: single column, blocks always in the same order.
-async function renderClassic(cv) {
+// Three templates. Every one prints all seven blocks.
+async function renderCv(cv, template) {
   const doc = await PDFDocument.create();
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const regular = await doc.embedFont(StandardFonts.Helvetica);
-  const ink = rgb(0.07, 0.07, 0.07);
-  const grey = rgb(0.38, 0.38, 0.38);
-  const accent = rgb(0.78, 0.38, 0.1);
-  const margin = 50;
-  const width = 595 - margin * 2;
-  let page = doc.addPage([595, 842]);
-  let y = 780;
+  const serif = template === "elegant";
+  const font = await doc.embedFont(serif ? StandardFonts.TimesRoman : StandardFonts.Helvetica);
+  const bold = await doc.embedFont(serif ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold);
+  const italic = await doc.embedFont(serif ? StandardFonts.TimesRomanBoldItalic : StandardFonts.HelveticaBoldOblique);
+  const hex = (h) => rgb(...[0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
+  const ink = hex("1a1a1a"), grey = hex("666666"), white = hex("ffffff");
+  const navy = hex("27333f"), gold = hex("b0905f"), wine = hex("7a1f1f"), orange = hex("d9822b");
 
-  function ensure(needed) {
-    if (y - needed < 50) {
-      page = doc.addPage([595, 842]);
-      y = 780;
+  const pages = [];
+  function pageAt(i) {
+    while (pages.length <= i) {
+      const p = doc.addPage([595, 842]);
+      if (template === "modern") p.drawRectangle({ x: 0, y: 0, width: 200, height: 842, color: navy });
+      if (template === "elegant") p.drawRectangle({ x: 0, y: 0, width: 28, height: 842, color: hex("dde3ee") });
+      pages.push(p);
     }
+    return pages[i];
   }
+  pageAt(0);
 
-  function wrap(value, font, size, max) {
+  function wrap(value, f, size, max) {
     const lines = [];
     let current = "";
     for (let word of safe(value).split(" ")) {
       const next = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) <= max) { current = next; continue; }
+      if (f.widthOfTextAtSize(next, size) <= max) { current = next; continue; }
       if (current) lines.push(current);
-      while (font.widthOfTextAtSize(word, size) > max) {
+      while (f.widthOfTextAtSize(word, size) > max && word.length > 1) {
         let cut = word.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(word.slice(0, cut), size) > max) cut--;
+        while (cut > 1 && f.widthOfTextAtSize(word.slice(0, cut), size) > max) cut--;
         lines.push(word.slice(0, cut));
         word = word.slice(cut);
       }
@@ -258,77 +261,162 @@ async function renderClassic(cv) {
     return lines;
   }
 
-  function write(value, { font = regular, size = 10, color = ink, gap = 4, x = margin, max = width } = {}) {
-    for (const line of wrap(value, font, size, max)) {
-      ensure(size + gap);
-      page.drawText(line, { x, y, size, font, color });
-      y -= size + gap;
-    }
+  // A column keeps its own position, so a sidebar and a main area can flow separately.
+  function column(x, width, top, color = ink) {
+    const c = { x, width, y: top, n: 0, color };
+    c.ensure = (h) => { if (c.y - h < 45) { c.n++; c.y = 790; } };
+    c.text = (value, o = {}) => {
+      const { f = font, size = 10, color = c.color, indent = 0, gap = 4, center = false } = o;
+      for (const line of wrap(value, f, size, c.width - indent)) {
+        c.ensure(size + gap);
+        const dx = center ? (c.width - f.widthOfTextAtSize(line, size)) / 2 : indent;
+        pageAt(c.n).drawText(line, { x: c.x + dx, y: c.y, size, font: f, color });
+        c.y -= size + gap;
+      }
+    };
+    c.rule = (color, thickness = 0.8) => pageAt(c.n).drawLine({ start: { x: c.x, y: c.y }, end: { x: c.x + c.width, y: c.y }, thickness, color });
+    c.bullet = (value) => {
+      c.ensure(14);
+      pageAt(c.n).drawCircle({ x: c.x + 5, y: c.y + 3, size: 1.6, color: c.color });
+      c.text(value, { indent: 14 });
+    };
+    // Dates on the left, details on the right.
+    c.dated = (date, draw, dateWidth = 95) => {
+      c.ensure(46);
+      const startY = c.y, startPage = c.n;
+      const side = column(c.x, dateWidth - 8, startY); side.n = startPage;
+      if (date) side.text(date, { f: bold, size: 9.5 });
+      c.x += dateWidth; c.width -= dateWidth;
+      draw();
+      c.x -= dateWidth; c.width += dateWidth;
+      if (side.n === c.n) c.y = Math.min(c.y, side.y);
+      c.y -= 8;
+    };
+    return c;
   }
 
-  function heading(title) {
-    ensure(60); // keeps a heading together with its first lines
-    y -= 10;
-    page.drawText(title, { x: margin, y, size: 11, font: bold, color: accent });
-    y -= 6;
-    page.drawLine({ start: { x: margin, y }, end: { x: margin + width, y }, thickness: 0.7, color: rgb(0.8, 0.8, 0.8) });
-    y -= 16;
-  }
-
-  const none = () => write("None listed", { color: grey });
-
-  write(cv.candidate.name || "Candidate Name", { font: bold, size: 22, gap: 6 });
-  if (cv.target.role) write(cv.target.role, { size: 12, color: grey, gap: 5 });
-
-  heading("PERSONAL DETAILS");
-  const details = [["Phone", cv.candidate.phone], ["Email", cv.candidate.email], ["Location", cv.candidate.city]].filter(([, v]) => v);
-  if (!details.length) none();
-  for (const [label, value] of details) {
-    ensure(14);
-    page.drawText(label, { x: margin, y, size: 10, font: bold, color: ink });
-    write(value, { x: margin + 70, max: width - 70 });
-  }
-
-  heading("PROFESSIONAL PROFILE");
-  cv.target.summary ? write(cv.target.summary) : none();
-
-  heading("WORK EXPERIENCE");
   const jobs = cv.experience.filter((e) => Object.values(e).some(Boolean));
-  if (!jobs.length) none();
-  for (const e of jobs) {
-    ensure(44);
-    write([e.title, e.employer].filter(Boolean).join(" — "), { font: bold });
-    write([e.start, e.end].filter(Boolean).join(" – "), { size: 9, color: grey });
-    write(e.duties);
-    y -= 6;
-  }
-
-  heading("EDUCATION");
   const schools = cv.education.filter((e) => Object.values(e).some(Boolean));
-  if (!schools.length) none();
-  for (const e of schools) {
-    ensure(30);
-    write([e.qualification, e.institution].filter(Boolean).join(" — "), { font: bold });
-    write([e.year, e.subjects].filter(Boolean).join("  |  "), { size: 9, color: grey });
-    y -= 4;
+  const name = cv.candidate.name || "Candidate Name";
+  const refs = cv.references.length ? cv.references : ["Available on request"];
+  const contacts = [["Phone", cv.candidate.phone], ["Email", cv.candidate.email], ["Address", cv.candidate.city]].filter(([, v]) => v);
+  const dates = (e) => [e.start, e.end].filter(Boolean).join(" - ");
+  const tasks = (v) => String(v || "").split(/\n|•|(?<=[.!?])\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
+  const none = (c) => c.text("None listed");
+
+  if (template === "modern") {
+    const side = column(24, 152, 610, white);
+    const main = column(228, 332, 770);
+    const initials = safe(name).split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+    pageAt(0).drawCircle({ x: 100, y: 725, size: 62, color: white });
+    pageAt(0).drawText(initials, { x: 100 - bold.widthOfTextAtSize(initials, 44) / 2, y: 709, size: 44, font: bold, color: navy });
+
+    const sideHead = (t) => { side.ensure(60); side.y -= 14; side.text(t, { f: bold, size: 12.5, gap: 6 }); side.rule(gold); side.y -= 18; };
+    sideHead("CONTACT");
+    contacts.length ? contacts.forEach(([, v]) => { side.text(v, { size: 9.5 }); side.y -= 4; }) : none(side);
+    sideHead("EDUCATION");
+    if (!schools.length) none(side);
+    schools.forEach((e) => {
+      side.text(e.institution, { f: bold, size: 9.5 });
+      side.text(e.qualification, { size: 9.5 });
+      side.text([e.year, e.subjects].filter(Boolean).join(" | "), { size: 8.5 });
+      side.y -= 8;
+    });
+    sideHead("SKILLS");
+    cv.skills.length ? cv.skills.forEach((s) => side.bullet(s)) : none(side);
+    sideHead("LANGUAGES");
+    cv.languages.length ? cv.languages.forEach((s) => side.bullet(s)) : none(side);
+
+    main.text(name.toUpperCase(), { f: bold, size: 24, color: gold, gap: 7 });
+    if (cv.target.role) main.text(cv.target.role, { size: 13, color: grey });
+    const head = (t) => { main.ensure(70); main.y -= 20; main.text(t, { f: bold, size: 13, color: navy, gap: 6 }); main.rule(gold); main.y -= 18; };
+    head("SUMMARY");
+    cv.target.summary ? main.text(cv.target.summary, { gap: 5 }) : none(main);
+    head("EXPERIENCE");
+    if (!jobs.length) none(main);
+    jobs.forEach((e) => {
+      main.ensure(50);
+      main.text(dates(e), { size: 9.5, color: grey });
+      main.text([e.title, e.employer].filter(Boolean).join(" | "), { f: bold, size: 11 });
+      tasks(e.duties).forEach((t) => main.bullet(t));
+      main.y -= 10;
+    });
+    head("REFERENCES");
+    refs.forEach((r) => main.text(r));
+  } else if (template === "elegant") {
+    const c = column(60, 490, 775);
+    c.text(name, { f: bold, size: 28, center: true, gap: 8 });
+    if (cv.target.role) c.text(cv.target.role, { size: 12, center: true, color: grey });
+    c.text(cv.candidate.city, { size: 10, center: true });
+    c.text([cv.candidate.phone && `Mobile: ${cv.candidate.phone}`, cv.candidate.email && `E-mail: ${cv.candidate.email}`].filter(Boolean).join("     "), { size: 10, center: true });
+    const head = (t) => { c.ensure(65); c.y -= 16; c.text(t, { f: bold, size: 14, color: wine, gap: 3 }); c.rule(orange, 1.4); c.y -= 18; };
+    head("Personal Profile");
+    cv.target.summary ? c.text(cv.target.summary, { size: 11 }) : none(c);
+    head("Work Experience");
+    if (!jobs.length) none(c);
+    jobs.forEach((e) => c.dated(dates(e), () => {
+      c.text([e.title, e.employer].filter(Boolean).join(",  "), { f: bold, size: 11 });
+      tasks(e.duties).forEach((t) => c.bullet(t));
+    }, 110));
+    head("Education");
+    if (!schools.length) none(c);
+    schools.forEach((e) => c.dated(e.year, () => {
+      c.text([e.qualification, e.institution].filter(Boolean).join(",  "), { f: bold, size: 11 });
+      c.text(e.subjects);
+    }, 110));
+    head("Skills");
+    cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
+    head("Languages");
+    cv.languages.length ? c.text(cv.languages.join(",  ")) : none(c);
+    head("References");
+    refs.forEach((r) => c.text(r));
+  } else {
+    const c = column(45, 505, 800);
+    c.text(`CURRICULUM VITAE OF ${name.toUpperCase()}`, { size: 11, color: grey, center: true, gap: 8 });
+    c.rule(grey, 0.6); c.y -= 14;
+    const head = (t) => {
+      c.ensure(75); c.y -= 10;
+      pageAt(c.n).drawRectangle({ x: c.x, y: c.y - 7, width: c.width, height: 21, color: hex("d4d4d4"), borderColor: hex("555555"), borderWidth: 0.8 });
+      pageAt(c.n).drawText(t, { x: c.x + 7, y: c.y, size: 11, font: bold, color: ink });
+      c.y -= 28;
+    };
+    head("PERSONAL DETAILS");
+    [["Name", name], ["Position", cv.target.role], ...contacts].filter(([, v]) => v).forEach(([k, v]) => c.dated("", () => {
+      pageAt(c.n).drawText(`${k}:`, { x: c.x - 80, y: c.y, size: 10, font, color: ink });
+      c.text(v); c.y += 8;
+    }, 80));
+    head("SUMMARY");
+    cv.target.summary ? c.text(cv.target.summary, { gap: 5 }) : none(c);
+    head("WORK EXPERIENCE");
+    if (!jobs.length) none(c);
+    jobs.forEach((e) => c.dated(dates(e), () => {
+      c.text(e.employer, { f: bold });
+      c.text(e.title, { f: italic });
+      tasks(e.duties).forEach((t) => c.bullet(t));
+    }));
+    head("EDUCATION");
+    if (!schools.length) none(c);
+    schools.forEach((e) => c.dated(e.year, () => {
+      c.text(e.institution, { f: bold });
+      c.text(e.qualification, { f: italic });
+      c.text(e.subjects);
+    }));
+    head("SKILLS");
+    cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
+    head("LANGUAGES");
+    cv.languages.length ? c.text(cv.languages.join(", ")) : none(c);
+    head("REFERENCES");
+    refs.forEach((r) => c.text(r));
   }
-
-  heading("SKILLS");
-  cv.skills.length ? write(cv.skills.join("  •  ")) : none();
-
-  heading("LANGUAGES");
-  cv.languages.length ? write(cv.languages.join("  •  ")) : none();
-
-  heading("REFERENCES");
-  (cv.references.length ? cv.references : ["Available on request"]).forEach((r) => write(r));
 
   return doc.save();
 }
 
 async function handleRenderPdf(request, headers) {
-  let cv;
+  let cv, template;
   try {
     const body = await request.json();
+    template = ["classic", "elegant", "modern"].includes(body.template) ? body.template : "classic";
     if (!body.cv?.candidate) throw new Error("Missing 'cv'");
     cv = cleanCv(body.cv);
   } catch {
@@ -336,7 +424,7 @@ async function handleRenderPdf(request, headers) {
   }
 
   try {
-    const bytes = await renderClassic(cv);
+    const bytes = await renderCv(cv, template);
     const file = safe(cv.candidate.name).replace(/[^A-Za-z0-9]+/g, "_") || "cv";
     return new Response(bytes, {
       status: 200,
