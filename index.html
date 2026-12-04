@@ -341,8 +341,8 @@ footer {
         <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="handleUpload(this)">
         <input type="file" id="fileInput" accept="image/*,.pdf,.txt,application/pdf,text/plain" multiple style="display:none" onchange="handleUpload(this)">
         <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">For more than one page, choose all the photos together. Your CV is read by an online AI service.</p>
-        <div class="tag-wrap" id="editTags"></div>
-        <div class="fld"><label>What should change?</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, new job to add..."></textarea></div>
+        <div id="editPick" style="display:none"><p style="font-size:0.85rem; margin:14px 0 4px"><strong>What should change?</strong> Tap everything that applies. Only those parts open, and the rest of your CV stays as it is.</p><div class="tag-wrap" id="editTags"></div>
+        <div class="fld" id="notesFld" style="display:none"><label>Wording requests (optional)</label><textarea id="editNotes" rows="2" placeholder="e.g. keep the duties short"></textarea></div></div>
       </div>
     </div>
 
@@ -475,14 +475,41 @@ footer {
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-  let detailed = false;
+  let detailed = false, uploaded = false, oldJobs = new Set();
   function layout() {
     const quick = mode === "new" && !detailed;
     $("refineOnly").style.display = mode === "update" ? "block" : "none";
     $("freeCard").style.display = quick ? "block" : "none";
-    $("scratchOnly").style.display = quick ? "none" : "block";
+    $("scratchOnly").style.display = quick || (mode === "update" && !uploaded) ? "none" : "block";
+    $("editPick").style.display = mode === "update" && uploaded ? "block" : "none";
+    applyEditSections();
   }
   function useDetailedForm() { detailed = true; layout(); }
+  const jobKey = e => JSON.stringify([e.title || "", e.employer || "", e.start || "", e.end || "", e.duties || ""]);
+  function picked() {
+    const on = new Set();
+    document.querySelectorAll("#editTags .tag").forEach((t, i) => { if (t.classList.contains("on")) on.add(EDIT_LABELS[i][0]); });
+    return on;
+  }
+  // Updating an old CV: only the parts the customer taps are opened. Everything else stays as uploaded.
+  function applyEditSections() {
+    const editing = mode === "update";
+    const p = editing ? picked() : new Set();
+    const all = !editing || p.has("other");
+    const has = k => all || p.has(k);
+    const show = (el, on) => { if (el) el.style.display = on ? "" : "none"; };
+    $("notesFld").style.display = p.has("wording") ? "" : "none";
+    show($("candidateDetails"), has("contact") || has("address") || has("name"));
+    show($("fullName").closest(".fld"), has("name"));
+    show($("phone").closest(".fld"), has("contact"));
+    show($("email").closest(".fld"), has("contact"));
+    show($("city").closest(".fld"), has("address"));
+    show($("jobTarget").closest(".card"), all);
+    show($("expList").closest(".card"), has("experience"));
+    show($("eduList").closest(".card"), has("education"));
+    show($("skillTags").closest(".card"), has("skills"));
+    show($("languages").closest(".card"), has("skills"));
+  }
 
   function setMode(m) {
     mode = m;
@@ -602,9 +629,11 @@ footer {
       const res = await post("/parse", { text: phone ? masked.split(phone).join(" ") : masked });
       const data = await res.json();
       fillForm(data.cv, phone, email);
+      oldJobs = new Set(data.cv.experience.map(jobKey));
+      uploaded = true; layout();
       document.getElementById("outputPanel").style.display = "none";
       currentSchema = null;
-      say(`✅ Your old CV is loaded. Check every section below against it, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
+      say(`✅ Your old CV is loaded. Tap what should change, make your changes, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
     } catch (err) {
       console.error("Upload failed:", err);
       say(`⚠️ Could not load the CV: ${err.message}`, true);
@@ -615,7 +644,7 @@ footer {
 
   function editInstructions() {
     if (mode === "new") return "";
-    const tags = Array.from(document.querySelectorAll("#editTags .tag.on")).map(t => t.innerText).join(", ");
+    const tags = "";
     return [tags, val("editNotes")].filter(Boolean).join(". ");
   }
 
@@ -651,6 +680,23 @@ footer {
     })(currentSchema);
     }
 
+  // How far the AI goes depends on what the customer asked to change.
+  async function aiStep(typed) {
+    if (mode !== "update") return (await post("/generate", { cv: typed, instructions: editInstructions() })).json();
+    const p = picked();
+    // Improve the wording: the AI rewrites the summary and every duty list.
+    if (p.has("wording")) return (await post("/generate", { cv: typed, instructions: editInstructions() })).json();
+    // Experience or something else: the AI only tidies the duties of jobs that were added or changed.
+    const changed = typed.experience.map((e, i) => i).filter(i => !oldJobs.has(jobKey(typed.experience[i])));
+    if (!(p.has("experience") || p.has("other")) || !changed.length) return { cv: typed };
+    const sent = { ...typed, education: [], skills: [], experience: changed.map(i => typed.experience[i]) };
+    const data = await (await post("/generate", { cv: sent, instructions: "" })).json();
+    if (!data.cv) throw new Error("Empty reply");
+    const out = structuredClone(typed);
+    changed.forEach((i, k) => { const d = data.cv.experience?.[k]?.duties; if (d) out.experience[i].duties = d; });
+    return { cv: out };
+  }
+
   async function readFreeText(name) {
     const text = val("freeText");
     if (text.length < 20) throw new Error("Please tell us a little about your work, school and skills.");
@@ -669,7 +715,11 @@ footer {
 
   async function generateCV() {
     const name = val("fullName");
-    if (!name) { alert("Please enter your full name."); return; }
+    if (mode === "update") {
+      if (!uploaded) { alert("Please add your old CV first."); return; }
+      if (!picked().size) { alert("Tap what should change first."); return; }
+    }
+    if (!name) { alert(mode === "update" ? "We could not read the name. Tap Name or surname and type it." : "Please enter your full name."); return; }
     loading(true);
     let typed;
     if (mode === "new" && !detailed) {
@@ -680,7 +730,7 @@ footer {
     warning.style.display = "none";
     let schema;
     try {
-      const data = await (await post("/generate", { cv: typed, instructions: editInstructions() })).json();
+      const data = await aiStep(typed);
       if (!data.cv) throw new Error("Empty reply");
       schema = data.cv; aiApplied = true;
     } catch (err) {
@@ -912,7 +962,9 @@ footer {
   // SKILLS TAGS
   const skillPresets = ["Strategic Planning","Client Relations","Financial Admin","Logistics","Leadership","MS Office","Customer Service","Security Compliance"];
   skillPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("skillTags")?.appendChild(t); });
-  const editPresets = ["Fix grammar","Improve structure","Add keywords","Professional tone","SA context"];
+  const EDIT_LABELS = [["contact", "📞 Phone or email"], ["experience", "💼 Experience: add or change a job"], ["address", "🏠 Address"], ["name", "🧑 Name or surname"], ["education", "🎓 Education"], ["skills", "⚙️ Skills, languages, references"], ["wording", "✍️ Improve the wording (AI rewrites everything)"], ["other", "➕ Something else"]];
+  const editPresets = EDIT_LABELS.map(x => x[1]);
+  $("editTags").addEventListener("click", applyEditSections);
   layout();
   // Time from a customer's first tap on the customer screen to the finished CV, shown to staff.
   let startedAt = null;
