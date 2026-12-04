@@ -358,6 +358,13 @@ footer {
       </div>
     </div>
 
+    <div class="card" id="freeCard">
+        <div class="card-title">✍️ Tell us about yourself</div>
+        <div class="fld"><label>Your work, school, skills, languages and references, in your own words</label><textarea id="freeText" rows="9" placeholder="Write it like a message to a friend. Say which job you want, where you worked and when, your school and year, your skills, the languages you speak and who can give a reference."></textarea></div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">We sort what you write into your CV and you check it before it is sent. Your email address and ID number are not sent to the online AI service.</p>
+        <button type="button" class="btn" onclick="useDetailedForm()" style="margin-top:10px">Prefer boxes? Use the detailed form</button>
+      </div>
+
     <div id="scratchOnly">
       <div class="card">
         <div class="card-title">🎯 Target Role & Summary</div>
@@ -419,6 +426,7 @@ footer {
     <div class="card">
       <div class="card-title">📊 Today</div>
       <p><strong id="dailyCount">0</strong> sales &nbsp;|&nbsp; <strong id="dailyRev">R0</strong></p>
+      <p id="avgTime" style="margin-top:8px; font-size:0.85rem"></p>
     </div>
     <div class="card">
       <div class="card-title">🖨️ CVs waiting at the counter</div>
@@ -467,11 +475,20 @@ footer {
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
+  let detailed = false;
+  function layout() {
+    const quick = mode === "new" && !detailed;
+    $("refineOnly").style.display = mode === "update" ? "block" : "none";
+    $("freeCard").style.display = quick ? "block" : "none";
+    $("scratchOnly").style.display = quick ? "none" : "block";
+  }
+  function useDetailedForm() { detailed = true; layout(); }
+
   function setMode(m) {
     mode = m;
     $("modeNew").classList.toggle("on", m === "new");
     $("modeUpdate").classList.toggle("on", m === "update");
-    $("refineOnly").style.display = m === "update" ? "block" : "none";
+    layout();
   }
 
   let expIndex = 0, eduIndex = 0;
@@ -634,11 +651,31 @@ footer {
     })(currentSchema);
     }
 
+  async function readFreeText(name) {
+    const text = val("freeText");
+    if (text.length < 20) throw new Error("Please tell us a little about your work, school and skills.");
+    loading(true, "Reading what you wrote…");
+    const phone = val("phone");
+    // Email and ID numbers are removed before anything is sent, as for uploaded CVs.
+    let masked = text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, " ").replace(/\b\d{6}\s?\d{4}\s?\d{3}\b/g, " ");
+    if (phone) masked = masked.split(phone).join(" ");
+    let cv;
+    try { cv = (await (await post("/parse", { text: masked })).json()).cv; }
+    catch { throw new Error("Could not read what you wrote. Check the connection and try again, or use the detailed form."); }
+    if (!cv) throw new Error("Could not read what you wrote. Try again, or use the detailed form.");
+    cv.candidate = { name, phone, email: val("email"), city: val("city") || cv.candidate.city };
+    return cv;
+  }
+
   async function generateCV() {
     const name = val("fullName");
     if (!name) { alert("Please enter your full name."); return; }
     loading(true);
-    const typed = collectCv(name);
+    let typed;
+    if (mode === "new" && !detailed) {
+      try { typed = await readFreeText(name); loading(true, "Writing your CV…"); }
+      catch (err) { console.error("Could not read the text:", err); loading(false); alert(err.message); return; }
+    } else typed = collectCv(name);
     const warning = $("aiWarning");
     warning.style.display = "none";
     let schema;
@@ -664,7 +701,7 @@ footer {
     if (hasGuides(currentSchema) && !confirm("Some lines are still empty. Send anyway?")) return;
     clearGuides();
     const queue = load("houseit_queue", []);
-    queue.push({ id: Date.now(), template, cv: currentSchema, service: mode === "new" ? "full" : "refine_basic", ai: aiApplied, paid: false });
+    queue.push({ id: Date.now(), template, cv: currentSchema, service: mode === "new" ? "full" : "refine_basic", ai: aiApplied, paid: false, startedAt, sentAt: Date.now() });
     try { save("houseit_queue", queue); }
     catch { alert("Could not save. Please call a staff member."); return; }
     currentSchema = null;
@@ -769,6 +806,11 @@ footer {
     const s = stats();
     $("dailyCount").textContent = s.count;
     $("dailyRev").textContent = "R" + s.rev;
+    const times = load("houseit_times", []).filter(x => x.day === today());
+    const avg = k => Math.round(times.reduce((t, x) => t + x[k], 0) / times.length);
+    const mmss = n => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+    $("avgTime").textContent = times.length ? `Average time per CV today: ${mmss(avg("total"))} (customer ${mmss(avg("cust"))}, counter ${mmss(avg("total") - avg("cust"))}) over ${times.length} CVs. Target: under 4:00.` : "Average time per CV: no timed CVs yet. Target: under 4:00.";
+    $("avgTime").style.color = times.length && avg("total") > 240 ? "#8a1c12" : "var(--success)";
 
     const q = $("queue"); q.innerHTML = "";
     const queue = load("houseit_queue", []);
@@ -811,6 +853,12 @@ footer {
     sales.forEach(t => h.appendChild(el("div", t, "order")));
   }
 
+  function logTime(o) {
+    if (!o.startedAt || !o.sentAt) return;
+    const t = load("houseit_times", []);
+    t.push({ day: today(), cust: Math.round((o.sentAt - o.startedAt) / 1000), total: Math.round((Date.now() - o.startedAt) / 1000) });
+    save("houseit_times", t.slice(-100));
+  }
   function update(id, change) { const q = load("houseit_queue", []); const o = q.find(x => x.id === id); if (o) { change(o); save("houseit_queue", q); } return o; }
   function removeOrder(id) {
     if (!confirm("Remove this CV and its personal details from this computer?")) return;
@@ -851,6 +899,7 @@ footer {
         const svc = CV_SERVICES[order.service];
         countSale(`${order.cv.candidate.name} — ${svc.name}`, svc.price);
         update(id, o => o.paid = true);
+        logTime(order);
       }
     } catch (err) {
       console.error("PDF download failed:", err);
@@ -864,6 +913,12 @@ footer {
   const skillPresets = ["Strategic Planning","Client Relations","Financial Admin","Logistics","Leadership","MS Office","Customer Service","Security Compliance"];
   skillPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("skillTags")?.appendChild(t); });
   const editPresets = ["Fix grammar","Improve structure","Add keywords","Professional tone","SA context"];
+  layout();
+  // Time from a customer's first tap on the customer screen to the finished CV, shown to staff.
+  let startedAt = null;
+  const startClock = e => { if (!startedAt && e.target.closest?.("#page-build")) startedAt = Date.now(); };
+  document.addEventListener("pointerdown", startClock);
+  document.addEventListener("keydown", startClock);
   editPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("editTags")?.appendChild(t); });
   
 </script>
