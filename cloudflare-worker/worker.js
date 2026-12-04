@@ -3,6 +3,7 @@
  * Routes:
  *   POST /generate    { cv, instructions } => { cv }   (Workers AI polishes wording only)
  *   POST /parse       { text }             => { cv }   (sorts an old CV into the blocks)
+ *   POST /edit        { cv, change }       => { cv, applied, skipped } (changes only what is asked)
  *   POST /ocr         { image }            => { text } (reads a photo of a CV)
  *   POST /render-pdf  { cv }               => application/pdf (classic, elegant or modern)
  *
@@ -35,19 +36,20 @@ function json(body, status, headers) {
   return new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json" } });
 }
 
-const text = (v, max = 1500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const list = (v, max = 30) => (Array.isArray(v) ? v.slice(0, max) : []);
+const text = (v, max = 4000) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const list = (v, max = 60) => (Array.isArray(v) ? v.slice(0, max) : []);
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, text(obj?.[k])]));
 
 function cleanCv(cv) {
   return {
     candidate: pick(cv?.candidate, ["name", "phone", "email", "city"]),
     target: pick(cv?.target, ["role", "summary"]),
-    experience: list(cv?.experience, 10).map((e) => pick(e, ["title", "employer", "start", "end", "duties"])),
-    education: list(cv?.education, 10).map((e) => pick(e, ["qualification", "institution", "year", "subjects"])),
-    skills: list(cv?.skills).map((s) => text(s, 80)).filter(Boolean),
-    languages: list(cv?.languages).map((s) => text(s, 80)).filter(Boolean),
-    references: list(cv?.references, 6).map((s) => text(s, 160)).filter(Boolean),
+    experience: list(cv?.experience, 20).map((e) => pick(e, ["title", "employer", "start", "end", "duties"])),
+    education: list(cv?.education, 20).map((e) => pick(e, ["qualification", "institution", "year", "subjects"])),
+    skills: list(cv?.skills).map((s) => text(s, 300)).filter(Boolean),
+    languages: list(cv?.languages).map((s) => text(s, 200)).filter(Boolean),
+    references: list(cv?.references, 12).map((s) => text(s, 300)).filter(Boolean),
+    other: list(cv?.other, 120).map((s) => text(s, 600)).filter(Boolean),
   };
 }
 
@@ -159,7 +161,7 @@ async function handleOcr(request, env, headers) {
       max_tokens: 3000,
       temperature: 0,
     });
-    const found = text(String(result.response || ""), 12000);
+    const found = text(String(result.response || ""), 20000);
     return json({ text: found.includes("NO_TEXT") ? "" : found }, 200, headers);
   } catch (err) {
     console.error("OCR failed:", String(err));
@@ -169,10 +171,113 @@ async function handleOcr(request, env, headers) {
 
 const words = (v) => String(v).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 
+const HEADINGS = new Set("curriculum vitae resume cv of personal details information profile professional summary objective work employment experience history education educational background qualifications skills languages references contact main duties name address tel phone cell email e mail mobile number".split(" "));
+
+// Anything in the old CV that did not land in a block is kept word for word.
+function leftovers(source, cv) {
+  const placed = new Set(words(Object.values(cv).map((v) => JSON.stringify(v, (k, x) => x)).join(" ")));
+  return source.split("\n").map((l) => l.trim()).filter((line) => {
+    const w = words(line).filter((x) => !HEADINGS.has(x));
+    return w.length && w.filter((x) => placed.has(x)).length / w.length < 0.8;
+  });
+}
+
+const CHANGE_SCHEMA = {
+  type: "object",
+  properties: {
+    changes: { type: "array", items: { type: "object", properties: {
+      section: { type: "string", enum: ["name", "phone", "email", "city", "role", "summary", "experience", "education", "skills", "languages", "references", "other"] },
+      action: { type: "string", enum: ["set", "add", "remove"] },
+      index: { type: "integer" },
+      field: S, value: S,
+    }, required: ["section", "action"] } },
+  },
+  required: ["changes"],
+};
+
+const CHANGE_SYSTEM = `You turn a customer's change request into a list of edits to a CV.
+Rules:
+- Only make the edits the request asks for. Never touch anything else.
+- "index" is the position (starting at 0) of the item in experience, education, skills, languages, references or other.
+- For experience, "field" is title, employer, start, end or duties. For education it is qualification, institution, year or subjects.
+- To add a new job or qualification, use one "add" per field with the same index, equal to the current number of items.
+- Use only facts from the request. If it is unclear, return no changes.
+Return JSON only.`;
+
+const FIELDS = { experience: ["title", "employer", "start", "end", "duties"], education: ["qualification", "institution", "year", "subjects"] };
+
+function applyChange(cv, c) {
+  const value = text(c.value);
+  const { section: sec, action } = c;
+  if (action !== "remove" && !value) return null;
+  const simple = { name: ["candidate", "name"], phone: ["candidate", "phone"], email: ["candidate", "email"], city: ["candidate", "city"], role: ["target", "role"], summary: ["target", "summary"] }[sec];
+  if (simple) {
+    const [group, key] = simple;
+    const before = cv[group][key];
+    cv[group][key] = action === "remove" ? "" : value;
+    return `${sec}: ${before || "(empty)"} → ${cv[group][key] || "(removed)"}`;
+  }
+  const items = cv[sec];
+  if (!Array.isArray(items)) return null;
+  const i = Number.isInteger(c.index) ? c.index : -1;
+  if (FIELDS[sec]) {
+    if (action === "remove") return items[i] ? `removed ${sec}: ${Object.values(items.splice(i, 1)[0]).filter(Boolean).join(", ")}` : null;
+    if (!FIELDS[sec].includes(c.field)) return null;
+    let row = items[i];
+    if (!row) {
+      if (action !== "add") return null;
+      row = items.find((r) => r.added) || null;
+      if (!row) { row = Object.fromEntries(FIELDS[sec].map((k) => [k, ""])); Object.defineProperty(row, "added", { value: true }); items.push(row); }
+    }
+    const before = row[c.field];
+    row[c.field] = value;
+    return `${sec} ${c.field}: ${before || "(new)"} → ${value}`;
+  }
+  if (action === "add") { items.push(value); return `added to ${sec}: ${value}`; }
+  if (!items[i]) return null;
+  if (action === "remove") return `removed from ${sec}: ${items.splice(i, 1)[0]}`;
+  const before = items[i];
+  items[i] = value;
+  return `${sec}: ${before} → ${value}`;
+}
+
+async function handleEdit(request, env, headers) {
+  let cv, change;
+  try {
+    const body = await request.json();
+    if (!body.cv?.candidate) throw new Error("Missing 'cv'");
+    cv = cleanCv(body.cv);
+    change = text(body.change, 600);
+    if (!change) throw new Error("Missing 'change'");
+  } catch {
+    return json({ error: "Invalid request body" }, 400, headers);
+  }
+  try {
+    const { candidate, ...rest } = cv; // contact details stay out of the prompt
+    const result = await env.AI.run(MODEL, {
+      messages: [
+        { role: "system", content: CHANGE_SYSTEM },
+        { role: "user", content: `CV:\n${JSON.stringify({ name: candidate.name, city: candidate.city, ...rest })}\n\nChange request: ${change}` },
+      ],
+      response_format: { type: "json_schema", json_schema: CHANGE_SCHEMA },
+      max_tokens: 1500,
+      temperature: 0,
+    });
+    const out = typeof result.response === "string" ? JSON.parse(result.response) : result.response;
+    // Removals go last, highest position first, so earlier positions stay correct.
+    const order = list(out?.changes, 20).sort((a, b) => (a.action === "remove") - (b.action === "remove") || (a.action === "remove" ? b.index - a.index : 0));
+    const applied = order.map((c) => applyChange(cv, c)).filter(Boolean);
+    return json({ cv, applied }, 200, headers);
+  } catch (err) {
+    console.error("Edit failed:", String(err));
+    return json({ error: "Change failed", detail: String(err) }, 502, headers);
+  }
+}
+
 async function handleParse(request, env, headers) {
   let source;
   try {
-    source = text((await request.json()).text, 12000);
+    source = text((await request.json()).text, 20000);
     if (!source) throw new Error("Missing 'text'");
   } catch {
     return json({ error: "Invalid request body" }, 400, headers);
@@ -185,7 +290,7 @@ async function handleParse(request, env, headers) {
         { role: "user", content: `CV text:\n${source}` },
       ],
       response_format: { type: "json_schema", json_schema: CV_SCHEMA },
-      max_tokens: 3500,
+      max_tokens: 6000,
       temperature: 0,
     });
     const out = typeof result.response === "string" ? JSON.parse(result.response) : result.response;
@@ -199,6 +304,7 @@ async function handleParse(request, env, headers) {
     cv.education.forEach((e) => check(e, ["qualification", "institution", "year"]));
     cv.experience = cv.experience.filter((e) => Object.values(e).some(Boolean));
     cv.education = cv.education.filter((e) => Object.values(e).some(Boolean));
+    cv.other = leftovers(source, cv);
     return json({ cv }, 200, headers);
   } catch (err) {
     console.error("Parse failed:", String(err));
@@ -341,6 +447,7 @@ async function renderCv(cv, template) {
       tasks(e.duties).forEach((t) => main.bullet(t));
       main.y -= 10;
     });
+    if (cv.other.length) { head("ADDITIONAL INFORMATION"); cv.other.forEach((r) => main.text(r)); }
     head("REFERENCES");
     refs.forEach((r) => main.text(r));
   } else if (template === "elegant") {
@@ -368,6 +475,7 @@ async function renderCv(cv, template) {
     cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
     head("Languages");
     cv.languages.length ? c.text(cv.languages.join(",  ")) : none(c);
+    if (cv.other.length) { head("Additional Information"); cv.other.forEach((r) => c.text(r)); }
     head("References");
     refs.forEach((r) => c.text(r));
   } else {
@@ -405,6 +513,7 @@ async function renderCv(cv, template) {
     cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
     head("LANGUAGES");
     cv.languages.length ? c.text(cv.languages.join(", ")) : none(c);
+    if (cv.other.length) { head("ADDITIONAL INFORMATION"); cv.other.forEach((r) => c.text(r)); }
     head("REFERENCES");
     refs.forEach((r) => c.text(r));
   }
@@ -444,6 +553,7 @@ export default {
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, headers);
     if (url.pathname === "/generate") return handleGenerate(request, env, headers);
     if (url.pathname === "/parse") return handleParse(request, env, headers);
+    if (url.pathname === "/edit") return handleEdit(request, env, headers);
     if (url.pathname === "/ocr") return handleOcr(request, env, headers);
     if (url.pathname === "/render-pdf") return handleRenderPdf(request, headers);
     return json({ error: "Not found" }, 404, headers);

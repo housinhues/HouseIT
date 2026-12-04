@@ -347,8 +347,7 @@ footer {
         <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="handleUpload(this)">
         <input type="file" id="fileInput" accept="image/*,.pdf,.txt,application/pdf,text/plain" multiple style="display:none" onchange="handleUpload(this)">
         <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">For more than one page, choose all the photos together. Your CV is read by an online AI service.</p>
-        <div class="tag-wrap" id="editTags"></div>
-        <div class="fld"><label>What should change?</label><textarea id="editNotes" rows="2" placeholder="Fix grammar, new job to add..."></textarea></div>
+        <div class="fld" style="margin-top:14px"><label>What must change? Say it in a sentence (leave blank to keep everything)</label><textarea id="editNotes" rows="3" placeholder="e.g. My new number is 082 000 0000"></textarea></div>
       </div>
     </div>
 
@@ -388,8 +387,15 @@ footer {
       <div class="card">
         <div class="card-title">🗣️ Languages & References</div>
         <div class="fld"><label>Languages (comma)</label><input id="languages" placeholder="e.g. Setswana, English"></div>
+        <div class="fld" style="margin-top:12px"><label>Other information (one per line)</label><textarea id="other" rows="3" placeholder="Certificates, driver's licence, achievements..."></textarea></div>
         <div class="fld" style="margin-top:12px"><label>References (one per line)</label><textarea id="references" rows="3" placeholder="Name, role, phone (blank = Available on request)"></textarea></div>
       </div>
+    </div>
+
+    <div class="card" id="missing" style="display:none; border-color:var(--accent)">
+      <div class="card-title">One thing is missing</div>
+      <div class="fld"><label id="missingLabel"></label><input id="missingInput"></div>
+      <button type="button" class="confirm-btn" onclick="addMissing()">Add and continue</button>
     </div>
 
     <button class="confirm-btn" id="generateBtn" onclick="generateCV()" style="margin-bottom:24px">✨ CREATE MY CV</button>
@@ -473,8 +479,10 @@ footer {
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
+  let uploaded = false;
   function setMode(m) {
     mode = m;
+    setTimeout(showForMode);
     $("modeNew").classList.toggle("on", m === "new");
     $("modeUpdate").classList.toggle("on", m === "update");
     $("refineOnly").style.display = m === "update" ? "block" : "none";
@@ -484,6 +492,8 @@ footer {
   function addExp() { expIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Job title"></div><div class="fld"><input placeholder="Employer"></div></div><div class="row"><div class="fld"><input placeholder="Start date"></div><div class="fld"><input placeholder="End date"></div></div><div class="fld"><textarea placeholder="Key duties & achievements" rows="2"></textarea></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("expList").appendChild(div); }
   function addEdu() { eduIndex++; const div = document.createElement("div"); div.className = "rep-item"; div.style.marginBottom="12px"; div.style.background="var(--paper)"; div.style.padding="12px"; div.style.borderRadius="12px"; div.innerHTML = `<div class="row"><div class="fld"><input placeholder="Qualification"></div><div class="fld"><input placeholder="Institution"></div></div><div class="row"><div class="fld"><input placeholder="Year"></div><div class="fld"><input placeholder="Subjects"></div></div><button class="tag" onclick="this.parentElement.remove()">✖ Remove</button>`; document.getElementById("eduList").appendChild(div); }
   
+  const items = v => split(v, v.includes(";") ? ";" : ",");
+
   function collectCv(name) {
     const rows = (sel, keys) => Array.from(document.querySelectorAll(sel)).map(el => {
       const i = el.querySelectorAll("input,textarea");
@@ -495,8 +505,9 @@ footer {
       target: { role: val("jobTarget"), summary: val("summary") },
       experience: rows("#expList .rep-item", ["title","employer","start","end","duties"]),
       education: rows("#eduList .rep-item", ["qualification","institution","year","subjects"]),
-      skills: [...skillTags, ...split(val("customSkills"), ",")],
-      languages: split(val("languages"), ","),
+      skills: [...skillTags, ...items(val("customSkills"))],
+      languages: items(val("languages")),
+      other: split(val("other"), "\n"),
       references: split(val("references"), "\n"),
     };
   }
@@ -557,7 +568,8 @@ footer {
     const set = (id, v) => document.getElementById(id).value = v || "";
     set("fullName", cv.candidate.name); set("phone", phone); set("email", email); set("city", cv.candidate.city);
     set("jobTarget", cv.target.role); set("summary", cv.target.summary);
-    set("customSkills", cv.skills.join(", ")); set("languages", cv.languages.join(", ")); set("references", cv.references.join("\n"));
+    const joined = a => a.length ? a.join("; ") + ";" : "";
+    set("customSkills", joined(cv.skills)); set("languages", joined(cv.languages)); set("references", cv.references.join("\n")); set("other", (cv.other || []).join("\n"));
     document.querySelectorAll("#skillTags .tag.on").forEach(t => t.classList.remove("on"));
     const fill = (listId, add, items, keys) => {
       const list = document.getElementById(listId);
@@ -589,15 +601,21 @@ footer {
       const phoneRe = /(\+27|\b0)[\s-]?\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/g;
       const email = (raw.match(emailRe) || [""])[0];
       const phone = (raw.match(phoneRe) || [""])[0];
-      const masked = raw.replace(emailRe, " ").replace(/\b\d{6}\s?\d{4}\s?\d{3}\b/g, " ");
+      // Lines with an ID number never leave this computer; they are added back afterwards.
+      const idRe = /\b\d{6}\s?\d{4}\s?\d{3}\b/;
+      const idLines = raw.split("\n").filter(l => idRe.test(l)).map(l => l.trim());
+      const masked = raw.split("\n").filter(l => !idRe.test(l)).join("\n").replace(emailRe, " ");
       // Referees keep their numbers; only the candidate's own (first) number is masked.
       const res = await post("/parse", { text: phone ? masked.split(phone).join(" ") : masked });
       const data = await res.json();
+      data.cv.other = [...idLines, ...(data.cv.other || [])];
       fillForm(data.cv, phone, email);
+      uploaded = true;
       showAllSteps();
+      if (mode === "update") { openStep(-1); showForMode(); }
       document.getElementById("outputPanel").style.display = "none";
       currentSchema = null;
-      say(`✅ Your old CV is loaded. Check every section below against it, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
+      say(`✅ Your old CV is loaded. Everything is kept. Type any change in the box, then tap Create my CV.${raw.length > 12000 ? " Long file: only the first part was read." : ""}`);
     } catch (err) {
       console.error("Upload failed:", err);
       say(`⚠️ Could not load the CV: ${err.message}`, true);
@@ -649,11 +667,98 @@ footer {
     $("generateBtn").style.display = "";
   }
 
-  function editInstructions() {
-    if (mode === "new") return "";
-    const tags = Array.from(document.querySelectorAll("#editTags .tag.on")).map(t => t.innerText).join(", ");
-    return [tags, val("editNotes")].filter(Boolean).join(". ");
+  // Updating an old CV starts from the upload; the form appears once it has been read.
+  function showForMode() {
+    const waiting = mode === "update" && !uploaded;
+    $("candidateDetails").style.display = waiting ? "none" : "";
+    $("scratchOnly").style.display = waiting ? "none" : "";
+    $("outputPanel").style.display = "none";
+    $("missing").style.display = "none";
+    currentSchema = null;
+    const finished = !steps().some(c => c.classList.contains("locked"));
+    $("generateBtn").style.display = !waiting && (finished || uploaded) ? "" : "none";
   }
+
+  // A CV is never built without these.
+  const NEEDED = [
+    { ok: cv => cv.candidate.name, ask: "What is your full name?", put: v => $("fullName").value = v },
+    { ok: cv => (cv.candidate.phone.match(/\d/g) || []).length >= 9, ask: "What is your cell number?", put: v => $("phone").value = v },
+    { ok: cv => cv.education.some(e => [e.qualification, e.institution].some(x => x && !isGuide(x))), ask: "Your education: highest grade or qualification, and school", put: v => {
+      addEdu();
+      const inputs = $("eduList").lastElementChild.querySelectorAll("input");
+      const [qualification, ...school] = v.split(",");
+      inputs[0].value = qualification.trim(); inputs[1].value = school.join(",").trim();
+    } },
+  ];
+  let wanted = null;
+  function checkNeeded(cv) {
+    wanted = NEEDED.find(n => !n.ok(cv)) || null;
+    $("missing").style.display = wanted ? "block" : "none";
+    if (wanted) {
+      $("missingLabel").textContent = wanted.ask;
+      $("missingInput").value = "";
+      $("outputPanel").style.display = "none";
+      $("missing").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    return !wanted;
+  }
+  function addMissing() {
+    const v = val("missingInput");
+    if (!v || !wanted) return;
+    wanted.put(v);
+    generateCV();
+  }
+
+  // Simple "my new number is ..." sentences are applied here, with no AI needed.
+  function applyContactChange(cv, sentence) {
+    const done = [];
+    const rest = sentence.split(/\n|;|\.\s+/).map(s => s.trim()).filter(Boolean).filter(part => {
+      const phone = part.match(/^(?:please\s+)?(?:change\s+|replace\s+|update\s+)?(?:my\s+)?(?:new\s+)?(?:cell\s*phone|cell|phone|mobile|whatsapp|contact)?\s*(?:number|no\.?)?\s*(?:is|:|to|with)?\s*(\+?\d[\d\s-]{7,}\d)\.?$/i);
+      if (phone) { done.push(`cell number: ${cv.candidate.phone || "(empty)"} → ${phone[1]}`); cv.candidate.phone = phone[1]; return false; }
+      const email = part.match(/^(?:please\s+)?(?:change\s+|replace\s+|update\s+)?(?:my\s+)?(?:new\s+)?e-?mail\s*(?:address)?\s*(?:is|:|to|with)?\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\.?$/i);
+      if (email) { done.push(`email: ${cv.candidate.email || "(empty)"} → ${email[1]}`); cv.candidate.email = email[1]; return false; }
+      return true;
+    });
+    return { done, rest: rest.join(". ") };
+  }
+
+  // Update: keep the old CV as it is and change only what was asked.
+  async function updateCV() {
+    const cv = collectCv(val("fullName"));
+    const { done, rest } = applyContactChange(cv, val("editNotes"));
+    let result = cv, problem = "";
+    if (rest) {
+      loading(true, "Making your change…");
+      try {
+        const data = await (await post("/edit", { cv, change: rest })).json();
+        result = data.cv;
+        done.push(...data.applied);
+        if (!data.applied.length) problem = `I could not work out this change: "${rest}". Edit it below or say it another way.`;
+      } catch (err) {
+        console.error("Change failed:", err);
+        problem = `This change was NOT made: "${rest}". Edit it below. (${err.message})`;
+      }
+      loading(false);
+    }
+    if (!checkNeeded(result)) {
+      // keep the changes already made while asking for the missing detail
+      fillForm(result, result.candidate.phone, result.candidate.email);
+      $("editNotes").value = "";
+      return;
+    }
+    aiApplied = !problem;
+    currentSchema = result;
+    const note = $("aiWarning");
+    note.textContent = [done.length ? "Changed: " + done.join("; ") : "Nothing changed. Your old details are kept.", problem && "⚠️ " + problem].filter(Boolean).join(" ");
+    note.style.display = "block";
+    showResult();
+  }
+  function showResult() {
+    renderEditFields(currentSchema, $("cvEditFields"));
+    $("outputPanel").style.display = "block";
+    $("outputPanel").scrollIntoView({ behavior: "smooth" });
+  }
+
 
   // Every block is always present; missing details get a guide line.
   const GUIDES = {
@@ -688,15 +793,16 @@ footer {
     }
 
   async function generateCV() {
-    const name = val("fullName");
-    if (!name) { alert("Please enter your full name."); return; }
+    $("missing").style.display = "none";
+    if (mode === "update") return updateCV();
+    const typed = collectCv(val("fullName"));
+    if (!checkNeeded(typed)) return;
     loading(true);
-    const typed = collectCv(name);
     const warning = $("aiWarning");
     warning.style.display = "none";
     let schema;
     try {
-      const data = await (await post("/generate", { cv: typed, instructions: editInstructions() })).json();
+      const data = await (await post("/generate", { cv: typed })).json();
       if (!data.cv) throw new Error("Empty reply");
       schema = data.cv; aiApplied = true;
     } catch (err) {
@@ -706,14 +812,13 @@ footer {
       warning.style.display = "block";
     }
     currentSchema = fillGuides(schema);
-    renderEditFields(currentSchema, $("cvEditFields"));
-    $("outputPanel").style.display = "block";
     loading(false);
-    $("outputPanel").scrollIntoView({ behavior: "smooth" });
+    showResult();
   }
 
   function sendToCounter() {
     if (!currentSchema) return;
+    if (NEEDED.some(n => !n.ok(currentSchema))) { alert("Name, cell number and education are required."); return; }
     if (hasGuides(currentSchema) && !confirm("Some lines are still empty. Send anyway?")) return;
     clearGuides();
     const queue = load("houseit_queue", []);
@@ -778,6 +883,8 @@ footer {
     title("Skills, languages & references");
     lines("skills", "Skills (comma separated)", ",", ", ");
     lines("languages", "Languages (comma separated)", ",", ", ");
+    if (!schema.other) schema.other = [];
+    lines("other", "Other information (one per line)", "\n", "\n", true);
     lines("references", "References (one per line)", "\n", "\n", true);
   }
 
@@ -916,8 +1023,6 @@ footer {
   // SKILLS TAGS
   const skillPresets = ["Strategic Planning","Client Relations","Financial Admin","Logistics","Leadership","MS Office","Customer Service","Security Compliance"];
   skillPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("skillTags")?.appendChild(t); });
-  const editPresets = ["Fix grammar","Improve structure","Add keywords","Professional tone","SA context"];
-  editPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("editTags")?.appendChild(t); });
   
   setupSteps();
 </script>
