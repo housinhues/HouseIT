@@ -634,7 +634,7 @@ footer {
       const l = document.createElement("label");
       l.textContent = label;
       const input = document.createElement(long ? "textarea" : "input");
-      if (long) input.rows = 3;
+      if (long) input.rows = 6;
       input.value = value || "";
       const mark = () => input.style.borderColor = isGuide(input.value) ? "var(--accent)" : "";
       input.onfocus = () => { if (isGuide(input.value)) input.select(); };
