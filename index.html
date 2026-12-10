@@ -839,7 +839,7 @@ footer {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${currentSchema.candidate.name.replace(/\\s+/g, "_") || "CV"}_CV.pdf`;
+      a.download = `${currentSchema.candidate.name.replace(/\s+/g, "_") || "CV"}_CV.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
