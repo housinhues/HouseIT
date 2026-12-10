@@ -28,7 +28,7 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-NVIDIA-Test-Key",
+    "Access-Control-Allow-Headers": "Content-Type, X-HouseIT-Test-Key",
   };
 }
 
@@ -171,7 +171,7 @@ async function handleOcr(request, env, headers) {
 
 
 async function handleOcrNvidia(request, env, headers) {
-  if (!env.NVIDIA_API_KEY || request.headers.get("X-NVIDIA-Test-Key") !== env.NVIDIA_API_KEY) {
+  if (!env.NVIDIA_API_KEY || !env.HOUSEIT_NVIDIA_TEST_KEY || request.headers.get("X-HouseIT-Test-Key") !== env.HOUSEIT_NVIDIA_TEST_KEY) {
     return json({ error: "Unauthorized" }, 401, headers);
   }
 
