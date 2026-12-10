@@ -452,6 +452,10 @@ async function renderCv(cv, template) {
     return lines;
   }
 
+  function textHeight(value, f, size, width, indent = 0, gap = 4) {
+    return wrap(value, f, size, width - indent).length * (size + gap);
+  }
+
   // A column keeps its own position, so a sidebar and a main area can flow separately.
   function column(x, width, top, color = ink) {
     const c = { x, width, y: top, n: 0, color };
@@ -467,13 +471,15 @@ async function renderCv(cv, template) {
     };
     c.rule = (color, thickness = 0.8) => pageAt(c.n).drawLine({ start: { x: c.x, y: c.y }, end: { x: c.x + c.width, y: c.y }, thickness, color });
     c.bullet = (value) => {
-      c.ensure(14);
+      const height = wrap(value, font, 10, c.width - 14).length * 14;
+      c.ensure(Math.min(Math.max(14, height), 740));
       pageAt(c.n).drawCircle({ x: c.x + 5, y: c.y + 3, size: 1.6, color: c.color });
       c.text(value, { indent: 14 });
     };
-    // Dates on the left, details on the right.
-    c.dated = (date, draw, dateWidth = 95) => {
-      c.ensure(46);
+    // Dates on the left, details on the right. Reserve enough space to keep
+    // each ordinary entry together instead of leaving its date/title behind.
+    c.dated = (date, draw, dateWidth = 95, reserve = 46) => {
+      c.ensure(Math.min(Math.max(46, reserve), 740));
       const startY = c.y, startPage = c.n;
       const side = column(c.x, dateWidth - 8, startY); side.n = startPage;
       if (date) side.text(date, { f: bold, size: 9.5 });
@@ -508,9 +514,15 @@ async function renderCv(cv, template) {
     sideHead("EDUCATION");
     if (!schools.length) none(side);
     schools.forEach((e) => {
+      const detail = [e.year, e.subjects].filter(Boolean).join(" | ");
+      const reserve = 12
+        + textHeight(e.institution, bold, 9.5, side.width)
+        + textHeight(e.qualification, font, 9.5, side.width)
+        + textHeight(detail, font, 8.5, side.width);
+      side.ensure(Math.min(reserve, 740));
       side.text(e.institution, { f: bold, size: 9.5 });
       side.text(e.qualification, { size: 9.5 });
-      side.text([e.year, e.subjects].filter(Boolean).join(" | "), { size: 8.5 });
+      side.text(detail, { size: 8.5 });
       side.y -= 8;
     });
     sideHead("SKILLS");
@@ -526,10 +538,16 @@ async function renderCv(cv, template) {
     head("EXPERIENCE");
     if (!jobs.length) none(main);
     jobs.forEach((e) => {
-      main.ensure(50);
+      const role = [e.title, e.employer].filter(Boolean).join(" | ");
+      const dutyList = tasks(e.duties);
+      const reserve = 20
+        + textHeight(dates(e), font, 9.5, main.width)
+        + textHeight(role, bold, 11, main.width)
+        + dutyList.reduce((sum, item) => sum + textHeight(item, font, 10, main.width, 14), 0);
+      main.ensure(Math.min(reserve, 740));
       main.text(dates(e), { size: 9.5, color: grey });
-      main.text([e.title, e.employer].filter(Boolean).join(" | "), { f: bold, size: 11 });
-      tasks(e.duties).forEach((t) => main.bullet(t));
+      main.text(role, { f: bold, size: 11 });
+      dutyList.forEach((t) => main.bullet(t));
       main.y -= 10;
     });
     if (cv.other.length) { head("ADDITIONAL INFORMATION"); cv.other.forEach((r) => main.text(r)); }
@@ -546,16 +564,34 @@ async function renderCv(cv, template) {
     cv.target.summary ? c.text(cv.target.summary, { size: 11 }) : none(c);
     head("Work Experience");
     if (!jobs.length) none(c);
-    jobs.forEach((e) => c.dated(dates(e), () => {
-      c.text([e.title, e.employer].filter(Boolean).join(",  "), { f: bold, size: 11 });
-      tasks(e.duties).forEach((t) => c.bullet(t));
-    }, 110));
+    jobs.forEach((e) => {
+      const role = [e.title, e.employer].filter(Boolean).join(",  ");
+      const dutyList = tasks(e.duties);
+      const width = c.width - 110;
+      const reserve = 18 + Math.max(
+        textHeight(dates(e), bold, 9.5, 102),
+        textHeight(role, bold, 11, width)
+          + dutyList.reduce((sum, item) => sum + textHeight(item, font, 10, width, 14), 0)
+      );
+      c.dated(dates(e), () => {
+        c.text(role, { f: bold, size: 11 });
+        dutyList.forEach((t) => c.bullet(t));
+      }, 110, reserve);
+    });
     head("Education");
     if (!schools.length) none(c);
-    schools.forEach((e) => c.dated(e.year, () => {
-      c.text([e.qualification, e.institution].filter(Boolean).join(",  "), { f: bold, size: 11 });
-      c.text(e.subjects);
-    }, 110));
+    schools.forEach((e) => {
+      const qualification = [e.qualification, e.institution].filter(Boolean).join(",  ");
+      const width = c.width - 110;
+      const reserve = 18 + Math.max(
+        textHeight(e.year, bold, 9.5, 102),
+        textHeight(qualification, bold, 11, width) + textHeight(e.subjects, font, 10, width)
+      );
+      c.dated(e.year, () => {
+        c.text(qualification, { f: bold, size: 11 });
+        c.text(e.subjects);
+      }, 110, reserve);
+    });
     head("Skills");
     cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
     head("Languages");
@@ -582,18 +618,37 @@ async function renderCv(cv, template) {
     cv.target.summary ? c.text(cv.target.summary, { gap: 5 }) : none(c);
     head("WORK EXPERIENCE");
     if (!jobs.length) none(c);
-    jobs.forEach((e) => c.dated(dates(e), () => {
-      c.text(e.employer, { f: bold });
-      c.text(e.title, { f: italic });
-      tasks(e.duties).forEach((t) => c.bullet(t));
-    }));
+    jobs.forEach((e) => {
+      const dutyList = tasks(e.duties);
+      const width = c.width - 95;
+      const reserve = 18 + Math.max(
+        textHeight(dates(e), bold, 9.5, 87),
+        textHeight(e.employer, bold, 10, width)
+          + textHeight(e.title, italic, 10, width)
+          + dutyList.reduce((sum, item) => sum + textHeight(item, font, 10, width, 14), 0)
+      );
+      c.dated(dates(e), () => {
+        c.text(e.employer, { f: bold });
+        c.text(e.title, { f: italic });
+        dutyList.forEach((t) => c.bullet(t));
+      }, 95, reserve);
+    });
     head("EDUCATION");
     if (!schools.length) none(c);
-    schools.forEach((e) => c.dated(e.year, () => {
-      c.text(e.institution, { f: bold });
-      c.text(e.qualification, { f: italic });
-      c.text(e.subjects);
-    }));
+    schools.forEach((e) => {
+      const width = c.width - 95;
+      const reserve = 18 + Math.max(
+        textHeight(e.year, bold, 9.5, 87),
+        textHeight(e.institution, bold, 10, width)
+          + textHeight(e.qualification, italic, 10, width)
+          + textHeight(e.subjects, font, 10, width)
+      );
+      c.dated(e.year, () => {
+        c.text(e.institution, { f: bold });
+        c.text(e.qualification, { f: italic });
+        c.text(e.subjects);
+      }, 95, reserve);
+    });
     head("SKILLS");
     cv.skills.length ? cv.skills.forEach((s) => c.bullet(s)) : none(c);
     head("LANGUAGES");
