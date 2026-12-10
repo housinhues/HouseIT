@@ -339,7 +339,7 @@ body.start-screen footer { display:none; }
 <!-- STAFF CV WORKSPACE -->
 <div id="page-build" class="page active">
   <div class="main">
-    <div class="card">
+    <div class="card" id="modeSelector">
       <div class="card-title">CV Workspace</div>
       <div class="choice">
         <button type="button" id="modeNew" onclick="setMode('new')">Create CV from Scratch</button>
@@ -492,6 +492,7 @@ body.start-screen footer { display:none; }
   let uploaded = false;
   function setMode(m) {
     mode = m;
+    $("modeSelector").style.display = "none";
     document.body.classList.remove("start-screen");
     $("page-build").querySelector(".main").classList.remove("start-screen");
     setTimeout(showForMode);
