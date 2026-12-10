@@ -298,6 +298,17 @@ footer {
 }
 .choice { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .choice button, .btn { font:inherit; cursor:pointer; border:1.5px solid var(--border); background:var(--paper); border-radius:16px; padding:16px 12px; color:var(--ink); }
+body.start-screen { overflow:hidden; }
+body.start-screen footer { display:none; }
+.main.start-screen { min-height:calc(100svh - 70px); padding:0 20px; display:flex; align-items:center; justify-content:center; }
+.main.start-screen > .card:first-child { width:100%; max-width:620px; margin:0; padding:18px 22px; }
+.main.start-screen > .card:first-child .card-title { text-align:center; margin-bottom:14px; }
+.main.start-screen .choice { max-width:500px; margin:0 auto; gap:10px; }
+.main.start-screen .choice button { padding:10px 14px; min-height:48px; border-radius:12px; font-size:0.88rem; }
+@media (max-width:700px) {
+  .main.start-screen { min-height:calc(100svh - 70px); padding:0 16px; }
+  .main.start-screen .choice { grid-template-columns:1fr; max-width:320px; }
+}
 .btn { border-radius:40px; padding:8px 16px; font-size:0.8rem; }
 .choice button.on { border-color:var(--accent); background:var(--accent-light); font-weight:700; }
 .templates { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
@@ -481,6 +492,8 @@ footer {
   let uploaded = false;
   function setMode(m) {
     mode = m;
+    document.body.classList.remove("start-screen");
+    $("page-build").querySelector(".main").classList.remove("start-screen");
     setTimeout(showForMode);
     $("modeNew").classList.toggle("on", m === "new");
     $("modeUpdate").classList.toggle("on", m === "update");
@@ -1043,6 +1056,8 @@ footer {
   const skillPresets = ["Strategic Planning","Client Relations","Financial Admin","Logistics","Leadership","MS Office","Customer Service","Security Compliance"];
   skillPresets.forEach(s => { let t = document.createElement("span"); t.className="tag"; t.innerText=s; t.onclick=function(){this.classList.toggle("on")}; document.getElementById("skillTags")?.appendChild(t); });
   
+  document.body.classList.add("start-screen");
+  $("page-build").querySelector(".main").classList.add("start-screen");
   setupSteps();
 </script>
 </body>
