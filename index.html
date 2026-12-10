@@ -331,8 +331,8 @@ footer {
     <div class="card">
       <div class="card-title">CV Workspace</div>
       <div class="choice">
-        <button type="button" id="modeNew" class="on" onclick="setMode('new')">📝 New CV</button>
-        <button type="button" id="modeUpdate" onclick="setMode('update')">♻️ Update my old CV</button>
+        <button type="button" id="modeNew" onclick="setMode('new')">Create CV from Scratch</button>
+        <button type="button" id="modeUpdate" onclick="setMode('update')">Upload Existing CV</button>
       </div>
     </div>
 
@@ -350,7 +350,7 @@ footer {
       </div>
     </div>
 
-    <div class="card" id="candidateDetails">
+    <div class="card" id="candidateDetails" style="display:none">
       <div class="card-title">📄 Candidate Profile</div>
       <div class="row">
         <div class="fld"><label>Full name *</label><input id="fullName" placeholder="e.g. Thabo Nkosi"></div>
@@ -362,7 +362,7 @@ footer {
       </div>
     </div>
 
-    <div id="scratchOnly">
+    <div id="scratchOnly" style="display:none">
       <div class="card">
         <div class="card-title">🎯 Target Role & Summary</div>
         <div class="fld"><label>Desired position</label><input id="jobTarget" placeholder="e.g. Security Supervisor, Admin Manager"></div>
@@ -459,7 +459,7 @@ footer {
   const CV_SERVICES = { full: { name: "Full Build", price: 40 }, refine_basic: { name: "Refine (basic)", price: 15 }, refine_premium: { name: "Refine (premium)", price: 30 } };
   const ITEMS = { print_bw: { name: "Print B&W (page)", price: 7 }, print_color: { name: "Print Color (page)", price: 15 }, id_copy: { name: "ID Copy color (front/back)", price: 4 }, id_copy_bw: { name: "ID Copy B&W (front/back)", price: 3 } };
   const HOUSEIT_WORKER_BASE = "https://houseit.housinghues.workers.dev";
-  let mode = "new";
+  let mode = "start";
   let currentSchema = null;
   let aiApplied = true;
   let template = "classic";
@@ -679,7 +679,7 @@ footer {
 
   // Updating an old CV starts from the upload; the form appears once it has been read.
   function showForMode() {
-    const waiting = mode === "update" && !uploaded;
+    const waiting = mode === "start" || (mode === "update" && !uploaded);
     $("candidateDetails").style.display = waiting ? "none" : "";
     $("scratchOnly").style.display = waiting ? "none" : "";
     $("outputPanel").style.display = "none";
