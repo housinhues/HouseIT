@@ -411,13 +411,13 @@ function safe(value) {
 }
 
 // Three templates. Every one prints all seven blocks.
-async function renderCv(cv, template) {
+async function renderCv(cv, template, outputMode = "digital") {
   const doc = await PDFDocument.create();
   const serif = template === "elegant";
   const font = await doc.embedFont(serif ? StandardFonts.TimesRoman : StandardFonts.Helvetica);
   const bold = await doc.embedFont(serif ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold);
   const italic = await doc.embedFont(serif ? StandardFonts.TimesRomanBoldItalic : StandardFonts.HelveticaBoldOblique);
-  const hex = (h) => rgb(...[0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
+  const hex = (h) => { let [r,g,b] = [0,2,4].map((i) => parseInt(h.slice(i, i + 2), 16)); if (outputMode === "print") { const y = Math.round(0.299*r + 0.587*g + 0.114*b); r = g = b = y; } return rgb(r/255, g/255, b/255); };
   const ink = hex("1a1a1a"), grey = hex("666666"), white = hex("ffffff");
   const navy = hex("27333f"), gold = hex("b0905f"), wine = hex("7a1f1f"), orange = hex("d9822b");
 
@@ -425,7 +425,7 @@ async function renderCv(cv, template) {
   function pageAt(i) {
     while (pages.length <= i) {
       const p = doc.addPage([595, 842]);
-      if (template === "modern") p.drawRectangle({ x: 0, y: 0, width: 200, height: 842, color: navy });
+      if (template === "modern" && outputMode === "digital") p.drawRectangle({ x: 0, y: 0, width: 200, height: 842, color: navy });
       if (template === "elegant") p.drawRectangle({ x: 0, y: 0, width: 28, height: 842, color: hex("dde3ee") });
       pages.push(p);
     }
@@ -502,11 +502,11 @@ async function renderCv(cv, template) {
   const none = (c) => c.text("None listed");
 
   if (template === "modern") {
-    const side = column(24, 152, 610, white);
+    const side = column(24, 152, 610, outputMode === "print" ? ink : white);
     const main = column(228, 332, 770);
     const initials = safe(name).split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-    pageAt(0).drawCircle({ x: 100, y: 725, size: 62, color: white });
-    pageAt(0).drawText(initials, { x: 100 - bold.widthOfTextAtSize(initials, 44) / 2, y: 709, size: 44, font: bold, color: navy });
+    pageAt(0).drawCircle({ x: 100, y: 725, size: 62, color: outputMode === "print" ? hex("eeeeee") : white, borderColor: outputMode === "print" ? ink : undefined, borderWidth: outputMode === "print" ? 1 : 0 });
+    pageAt(0).drawText(initials, { x: 100 - bold.widthOfTextAtSize(initials, 44) / 2, y: 709, size: 44, font: bold, color: outputMode === "print" ? ink : navy });
 
     const sideHead = (t) => { side.ensure(60); side.y -= 14; side.text(t, { f: bold, size: 12.5, gap: 6 }); side.rule(gold); side.y -= 18; };
     sideHead("CONTACT");
@@ -662,10 +662,11 @@ async function renderCv(cv, template) {
 }
 
 async function handleRenderPdf(request, headers) {
-  let cv, template;
+  let cv, template, outputMode;
   try {
     const body = await request.json();
     template = ["classic", "elegant", "modern"].includes(body.template) ? body.template : "classic";
+    outputMode = body.outputMode === "print" ? "print" : "digital";
     if (!body.cv?.candidate) throw new Error("Missing 'cv'");
     cv = cleanCv(body.cv);
   } catch {
@@ -673,7 +674,7 @@ async function handleRenderPdf(request, headers) {
   }
 
   try {
-    const bytes = await renderCv(cv, template);
+    const bytes = await renderCv(cv, template, outputMode);
     const file = safe(cv.candidate.name).replace(/[^A-Za-z0-9]+/g, "_") || "cv";
     return new Response(bytes, {
       status: 200,
