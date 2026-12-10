@@ -500,6 +500,7 @@ body.start-screen footer { display:none; }
     $("modeNew").classList.toggle("on", m === "new");
     $("modeUpdate").classList.toggle("on", m === "update");
     $("refineOnly").style.display = m === "update" ? "block" : "none";
+    armCustomerIdleTimer();
   }
 
   let expIndex = 0, eduIndex = 0;
