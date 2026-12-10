@@ -28,7 +28,7 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-NVIDIA-Test-Key",
+    "Access-Control-Allow-Headers": "Content-Type, X-HouseIT-Test-Key",
   };
 }
 
@@ -170,10 +170,28 @@ async function handleOcr(request, env, headers) {
 }
 
 
-async function handleOcrNvidia(request, env, headers) {
-  if (!env.NVIDIA_API_KEY || request.headers.get("X-NVIDIA-Test-Key") !== env.NVIDIA_API_KEY) {
-    return json({ error: "Unauthorized" }, 401, headers);
+const nvidiaOcrAttempts = new Map();
+const NVIDIA_OCR_WINDOW_MS = 10 * 60 * 1000;
+const NVIDIA_OCR_MAX_PER_IP = 3;
+
+function allowNvidiaOcr(ip) {
+  const now = Date.now();
+  const current = nvidiaOcrAttempts.get(ip);
+  if (!current || now - current.startedAt >= NVIDIA_OCR_WINDOW_MS) {
+    nvidiaOcrAttempts.set(ip, { startedAt: now, count: 1 });
+    return true;
   }
+  if (current.count >= NVIDIA_OCR_MAX_PER_IP) return false;
+  current.count++;
+  return true;
+}
+
+async function handleOcrNvidia(request, env, headers) {
+  if (!env.NVIDIA_API_KEY) return json({ error: "NVIDIA OCR is not configured" }, 503, headers);
+  const origin = request.headers.get("Origin") || "";
+  if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: "Origin not allowed" }, 403, headers);
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!allowNvidiaOcr(ip)) return json({ error: "Test limit reached. Try again in 10 minutes." }, 429, headers);
 
   let image;
   try {

@@ -514,8 +514,8 @@ footer {
 
   const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
 
-  async function post(path, payload) {
-    const res = await fetch(HOUSEIT_WORKER_BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  async function post(path, payload, extraHeaders = {}) {
+    const res = await fetch(HOUSEIT_WORKER_BASE + path, { method: "POST", headers: { "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify(payload) });
     if (!res.ok) {
       const info = await res.json().catch(() => ({}));
       throw new Error(`Service error ${res.status}${info.detail ? ": " + String(info.detail).slice(0, 160) : ""}`);
@@ -533,7 +533,14 @@ footer {
     g.drawImage(source, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", 0.85);
   }
-  const ocr = async image => (await (await post("/ocr", { image })).json()).text;
+  let ocrProviderChoice = null;
+  async function ocr(image) {
+    if (ocrProviderChoice === null) {
+      ocrProviderChoice = confirm("Use NVIDIA Nemotron for this CV scan? Choose Cancel to use the existing OCR.");
+    }
+    const path = ocrProviderChoice ? "/ocr-nvidia" : "/ocr";
+    return (await (await post(path, { image })).json()).text;
+  }
 
   async function readFile(file) {
     if (file.type.startsWith("image/")) {
