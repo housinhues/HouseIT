@@ -37,6 +37,16 @@ function json(body, status, headers) {
 }
 
 const text = (v, max = 4000) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+function cleanNvidiaOcr(value) {
+  return String(value || "")
+    // Nemotron Parse emits layout coordinates and class labels alongside recognized text.
+    .replace(/<\\/?(?:x|y|class)_[^>]*>/gi, "")
+    .replace(/[ \\t]+/g, " ")
+    .replace(/\\n[ \\t]+/g, "\\n")
+    .replace(/\\n{3,}/g, "\\n\\n")
+    .trim();
+}
 const list = (v, max = 60) => (Array.isArray(v) ? v.slice(0, max) : []);
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, text(obj?.[k])]));
 
@@ -172,7 +182,7 @@ async function handleOcr(request, env, headers) {
 
 const nvidiaOcrAttempts = new Map();
 const NVIDIA_OCR_WINDOW_MS = 10 * 60 * 1000;
-const NVIDIA_OCR_MAX_PER_IP = 3;
+const NVIDIA_OCR_MAX_PER_IP = 20; // temporary testing allowance
 
 function allowNvidiaOcr(ip) {
   const now = Date.now();
@@ -227,7 +237,7 @@ async function handleOcrNvidia(request, env, headers) {
       console.error("NVIDIA OCR returned an unexpected response shape");
       return json({ error: "Unexpected NVIDIA response", result }, 502, headers);
     }
-    return json({ text: text(found, 20000) }, 200, headers);
+    return json({ text: text(cleanNvidiaOcr(found), 20000) }, 200, headers);
   } catch (err) {
     console.error("NVIDIA OCR error:", String(err));
     return json({ error: "Could not read photo" }, 502, headers);
