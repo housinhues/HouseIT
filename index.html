@@ -423,6 +423,7 @@ body.start-screen footer { display:none; }
           <button type="button" data-t="modern" onclick="setTemplate('modern')"><svg viewBox="0 0 60 84" aria-hidden="true"><rect width="21" height="84" fill="#27333f"/><circle cx="10.5" cy="13" r="7" fill="#fff"/><rect x="4" y="28" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="33" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="38" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="48" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="53" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="58" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="68" width="13" height="2" fill="#cfd3d8"/><rect x="4" y="73" width="13" height="2" fill="#cfd3d8"/><rect x="26" y="8" width="28" height="2" fill="#b0905f"/><rect x="26" y="22" width="29" height="2" fill="#bbb"/><rect x="26" y="27" width="29" height="2" fill="#bbb"/><rect x="26" y="32" width="29" height="2" fill="#bbb"/><rect x="26" y="43" width="29" height="2" fill="#bbb"/><rect x="26" y="48" width="29" height="2" fill="#bbb"/><rect x="26" y="53" width="29" height="2" fill="#bbb"/><rect x="26" y="63" width="29" height="2" fill="#bbb"/><rect x="26" y="68" width="29" height="2" fill="#bbb"/><rect x="26" y="73" width="29" height="2" fill="#bbb"/></svg>Modern</button>
         </div>
         <button class="confirm-btn" onclick="downloadCurrentCV()">⬇️ DOWNLOAD CV</button>
+        <button type="button" class="btn" onclick="resetForm()" style="display:block; margin:12px auto 0">Finish & clear customer session</button>
       </div>
     </div>
 
@@ -863,7 +864,34 @@ body.start-screen footer { display:none; }
       loading(false);
     }
   }
-  function resetForm() { window.location.reload(); }
+  // A completed customer session is discarded by reloading the clean welcome screen.
+  function resetForm() { window.location.replace(window.location.pathname + window.location.search); }
+
+  // Internet-café safeguard: abandon an inactive customer session after five minutes.
+  const CUSTOMER_IDLE_MS = 5 * 60 * 1000;
+  let customerIdleTimer = null;
+  function clearCustomerIdleTimer() {
+    if (customerIdleTimer !== null) window.clearTimeout(customerIdleTimer);
+    customerIdleTimer = null;
+  }
+  function armCustomerIdleTimer() {
+    clearCustomerIdleTimer();
+    if (!$("page-build").classList.contains("active") || mode === "start") return;
+    customerIdleTimer = window.setTimeout(() => {
+      if ($("loader").classList.contains("show")) {
+        armCustomerIdleTimer();
+        return;
+      }
+      alert("This customer session has been cleared after five minutes of inactivity.");
+      resetForm();
+    }, CUSTOMER_IDLE_MS);
+  }
+  ["pointerdown", "keydown", "input", "change", "touchstart"].forEach(eventName => {
+    document.addEventListener(eventName, armCustomerIdleTimer, { passive: true });
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
+  });
 
   // Editable fields bound to currentSchema, in the same order as the printed blocks.
   function renderEditFields(schema, c) {
