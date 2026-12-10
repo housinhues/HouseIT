@@ -129,7 +129,7 @@ const obj = (keys) => ({ type: "object", properties: Object.fromEntries(keys.map
 const CV_SCHEMA = {
   type: "object",
   properties: {
-    candidate: obj(["name", "city"]),
+    candidate: obj(["name", "phone", "email", "city"]),
     target: obj(["role", "summary"]),
     experience: rows(["title", "employer", "start", "end", "duties"]),
     education: rows(["qualification", "institution", "year", "subjects"]),
@@ -144,7 +144,7 @@ const CV_SCHEMA = {
 const PARSE_SYSTEM = `You are a precise CV information mapper. Extract the supplied CV text into the exact fields required by HouseIT's CV template.
 Mapping rules:
 - Copy facts faithfully. Do not invent, assume, improve, summarize or change dates, names, employers, qualifications, contact details or achievements.
-- candidate.name: the applicant's full name. candidate.city: the applicant's town/city and province only. Do not put street addresses or ID numbers here.
+- candidate.name: the applicant's full name. candidate.phone: extract the applicant's phone/mobile/cell number exactly as printed, preserving country code and formatting. candidate.email: extract the applicant's email address exactly as printed. candidate.city: the applicant's town/city and province only. Do not put street addresses or ID numbers here.
 - target.role: a desired job title/objective only when the CV explicitly states one. Never mistake a previous job title for the desired role.
 - target.summary: the applicant's profile, objective or professional summary. Preserve its meaning and facts; do not create a new summary if none exists.
 - experience: create one item per distinct job, newest first when dates establish the order. Map the position/job title to title, company/organisation to employer, employment dates to start and end, and responsibilities/tasks to duties. Keep all duties belonging to that job together. Do not mix education or skills into experience.
@@ -384,7 +384,7 @@ async function handleParse(request, env, headers) {
     // Blank any key fact whose words are not in the uploaded file.
     const known = new Set(words(source));
     const check = (o, keys) => keys.forEach((k) => { if (!words(o[k]).every((w) => known.has(w))) o[k] = ""; });
-    check(cv.candidate, ["name", "city"]);
+    check(cv.candidate, ["name", "phone", "email", "city"]);
     cv.experience.forEach((e) => check(e, ["title", "employer", "start", "end"]));
     cv.education.forEach((e) => check(e, ["qualification", "institution", "year"]));
     cv.experience = cv.experience.filter((e) => Object.values(e).some(Boolean));
