@@ -362,7 +362,7 @@ body.start-screen footer { display:none; }
         <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="handleUpload(this)">
         <input type="file" id="fileInput" accept="image/*,.pdf,.txt,application/pdf,text/plain" multiple style="display:none" onchange="handleUpload(this)">
         <p id="uploadStatus" role="status" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px">For more than one page, choose all the photos together. Your CV is read by an online AI service.</p>
-        <div class="fld" style="margin-top:14px"><label>What must change? Say it in a sentence (leave blank to keep everything)</label><textarea id="editNotes" rows="3" placeholder="e.g. My new number is 082 000 0000"></textarea></div>
+        <div class="fld" id="editNotesWrap" style="display:none; margin-top:14px"><label>What must change? Say it in a sentence (leave blank to keep everything)</label><textarea id="editNotes" rows="3" placeholder="e.g. My new number is 082 000 0000"></textarea></div>
       </div>
     </div>
 
@@ -653,6 +653,7 @@ body.start-screen footer { display:none; }
       data.cv.other = [...idLines, ...(data.cv.other || [])];
       fillForm(data.cv, phone, email);
       uploaded = true;
+      $("editNotesWrap").style.display = "";
       showAllSteps();
       if (mode === "update") { openStep(-1); showForMode(); }
       document.getElementById("outputPanel").style.display = "none";
