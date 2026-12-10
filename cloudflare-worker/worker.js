@@ -178,7 +178,7 @@ async function handleOcrNvidia(request, env, headers) {
   let image;
   try {
     image = (await request.json()).image;
-    const match = typeof image === "string" && image.match(/^data:image\\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/);
+    const match = typeof image === "string" && image.match(/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/);
     if (!match || image.length > 3_000_000) throw new Error("Bad image");
     const mime = `image/${match[1]}`;
     const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
@@ -203,7 +203,7 @@ async function handleOcrNvidia(request, env, headers) {
     const found = typeof content === "string"
       ? content
       : Array.isArray(content)
-        ? content.map((part) => typeof part === "string" ? part : part?.text || "").filter(Boolean).join("\\n")
+        ? content.map((part) => typeof part === "string" ? part : part?.text || "").filter(Boolean).join("\n")
         : "";
     if (!found) {
       console.error("NVIDIA OCR returned an unexpected response shape");
