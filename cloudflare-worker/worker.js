@@ -28,7 +28,7 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-NVIDIA-Test-Key",
   };
 }
 
@@ -166,6 +166,53 @@ async function handleOcr(request, env, headers) {
   } catch (err) {
     console.error("OCR failed:", String(err));
     return json({ error: "Could not read photo", detail: String(err) }, 502, headers);
+  }
+}
+
+
+async function handleOcrNvidia(request, env, headers) {
+  if (!env.NVIDIA_API_KEY || request.headers.get("X-NVIDIA-Test-Key") !== env.NVIDIA_API_KEY) {
+    return json({ error: "Unauthorized" }, 401, headers);
+  }
+
+  let image;
+  try {
+    image = (await request.json()).image;
+    const match = typeof image === "string" && image.match(/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match || image.length > 3_000_000) throw new Error("Bad image");
+    const mime = `image/${match[1]}`;
+    const bytes = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
+    const file = new Blob([bytes], { type: mime });
+    const form = new FormData();
+    form.append("document", file, `cv-page.${match[1]}`);
+    form.append("options", new Blob([JSON.stringify({ decoding: { max_output_tokens: 1024 } })], { type: "application/json" }));
+
+    const response = await fetch("https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.NVIDIA_API_KEY}`, Accept: "application/json" },
+      body: form,
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 1500);
+      console.error("NVIDIA OCR failed:", response.status, detail);
+      return json({ error: "NVIDIA OCR failed", status: response.status }, 502, headers);
+    }
+
+    const result = await response.json();
+    const content = result?.content;
+    const found = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => typeof part === "string" ? part : part?.text || "").filter(Boolean).join("\n")
+        : "";
+    if (!found) {
+      console.error("NVIDIA OCR returned an unexpected response shape");
+      return json({ error: "Unexpected NVIDIA response", result }, 502, headers);
+    }
+    return json({ text: text(found, 20000) }, 200, headers);
+  } catch (err) {
+    console.error("NVIDIA OCR error:", String(err));
+    return json({ error: "Could not read photo" }, 502, headers);
   }
 }
 
@@ -555,6 +602,7 @@ export default {
     if (url.pathname === "/parse") return handleParse(request, env, headers);
     if (url.pathname === "/edit") return handleEdit(request, env, headers);
     if (url.pathname === "/ocr") return handleOcr(request, env, headers);
+    if (url.pathname === "/ocr-nvidia") return handleOcrNvidia(request, env, headers);
     if (url.pathname === "/render-pdf") return handleRenderPdf(request, headers);
     return json({ error: "Not found" }, 404, headers);
   },
