@@ -534,17 +534,12 @@ footer {
     return c.toDataURL("image/jpeg", 0.85);
   }
   let ocrProviderChoice = null;
-  let nvidiaTestKey = "";
   async function ocr(image) {
     if (ocrProviderChoice === null) {
       ocrProviderChoice = confirm("Use NVIDIA Nemotron for this CV scan? Choose Cancel to use the existing OCR.");
     }
-    if (!ocrProviderChoice) return (await (await post("/ocr", { image })).json()).text;
-    if (!nvidiaTestKey) {
-      nvidiaTestKey = prompt("Enter the HouseIT NVIDIA test-access key (not your NVIDIA API key):") || "";
-      if (!nvidiaTestKey) throw new Error("NVIDIA test access cancelled.");
-    }
-    return (await (await post("/ocr-nvidia", { image }, { "X-HouseIT-Test-Key": nvidiaTestKey })).json()).text;
+    const path = ocrProviderChoice ? "/ocr-nvidia" : "/ocr";
+    return (await (await post(path, { image })).json()).text;
   }
 
   async function readFile(file) {
