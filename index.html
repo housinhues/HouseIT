@@ -539,7 +539,11 @@ footer {
       ocrProviderChoice = confirm("Use NVIDIA Nemotron for this CV scan? Choose Cancel to use the existing OCR.");
     }
     const path = ocrProviderChoice ? "/ocr-nvidia" : "/ocr";
-    return (await (await post(path, { image })).json()).text;
+    const response = await post(path, { image });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `OCR request failed (${response.status})`);
+    if (typeof data.text !== "string") throw new Error("OCR returned no readable text.");
+    return data.text;
   }
 
   async function readFile(file) {
