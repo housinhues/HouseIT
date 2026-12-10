@@ -40,7 +40,7 @@ const text = (v, max = 4000) => (typeof v === "string" ? v.trim().slice(0, max) 
 
 function cleanNvidiaOcr(value) {
   return String(value || "")
-    // Nemotron Parse emits layout coordinates and class labels alongside recognized text.
+    // Remove Nemotron's layout-coordinate and classification tags, not CV text.
     .replace(/<\\/?(?:x|y|class)_[^>]*>/gi, "")
     .replace(/[ \\t]+/g, " ")
     .replace(/\\n[ \\t]+/g, "\\n")
@@ -253,7 +253,7 @@ function leftovers(source, cv) {
   const placed = new Set(words(Object.values(cv).map((v) => JSON.stringify(v, (k, x) => x)).join(" ")));
   return source.split("\n").map((l) => l.trim()).filter((line) => {
     const w = words(line).filter((x) => !HEADINGS.has(x));
-    return w.length && w.filter((x) => placed.has(x)).length / w.length < 0.8;
+    return w.length && w.filter((x) => placed.has(x)).length / w.length < 0.5;
   });
 }
 
@@ -352,7 +352,7 @@ async function handleEdit(request, env, headers) {
 async function handleParse(request, env, headers) {
   let source;
   try {
-    source = text((await request.json()).text, 20000);
+    source = cleanNvidiaOcr(text((await request.json()).text, 20000));
     if (!source) throw new Error("Missing 'text'");
   } catch {
     return json({ error: "Invalid request body" }, 400, headers);
