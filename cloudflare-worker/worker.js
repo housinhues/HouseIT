@@ -41,10 +41,10 @@ const text = (v, max = 4000) => (typeof v === "string" ? v.trim().slice(0, max) 
 function cleanNvidiaOcr(value) {
   return String(value || "")
     // Remove Nemotron's layout-coordinate and classification tags, not CV text.
-    .replace(/<\\/?(?:x|y|class)_[^>]*>/gi, "")
-    .replace(/[ \\t]+/g, " ")
-    .replace(/\\n[ \\t]+/g, "\\n")
-    .replace(/\\n{3,}/g, "\\n\\n")
+    .replace(/<\/?(?:x|y|class)_[^>]*>/gi, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 const list = (v, max = 60) => (Array.isArray(v) ? v.slice(0, max) : []);
