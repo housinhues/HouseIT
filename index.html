@@ -507,8 +507,18 @@ body.start-screen footer { display:none; }
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
   let uploaded = false;
+  let analyticsSessionId = null;
+  let analyticsStartPromise = Promise.resolve();
+  function beginAnalyticsSession() {
+    analyticsSessionId = crypto.randomUUID();
+    const sessionId = analyticsSessionId;
+    analyticsStartPromise = post("/analytics/start", { sessionId }).catch(err => {
+      console.warn("Usage tracking unavailable:", err);
+    });
+  }
   function setMode(m) {
     mode = m;
+    beginAnalyticsSession();
     $("modeSelector").style.display = "none";
     document.body.classList.remove("start-screen");
     $("page-build").querySelector(".main").classList.remove("start-screen");
@@ -866,7 +876,9 @@ body.start-screen footer { display:none; }
     clearGuides();
     loading(true, "Preparing your CV…");
     try {
-      const response = await post("/render-pdf", { cv: currentSchema, template, outputMode });
+      await analyticsStartPromise;
+      const analyticsHeaders = analyticsSessionId ? { "X-HueCV-Session-ID": analyticsSessionId, "X-HueCV-Template": template } : {};
+      const response = await post("/render-pdf", { cv: currentSchema, template, outputMode }, analyticsHeaders);
       if (!response.ok) throw new Error("PDF generation failed");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
